@@ -16,7 +16,6 @@ import {
   PhoneCall
 } from 'lucide-react';
 import { Button } from '../../../components/common/Button';
-import { OurTeamSection } from '../../../components/common/OurTeamSection';
 import { ProjectGallerySection } from '../../../components/common/ProjectGallerySection';
 import { QuoteModal } from '../../../components/common/QuoteModal';
 import { ProductCard } from '../../../components/brand/ProductCard';
@@ -48,6 +47,36 @@ export const NexalusInnovationsPage: React.FC = () => {
   const [showCctvProducts, setShowCctvProducts] = useState(true);
   const [showInternetProducts, setShowInternetProducts] = useState(true);
   const [showNetworkProducts, setShowNetworkProducts] = useState(true);
+
+  // 4. One Featured Product Per Category for Showcase Grid
+  const categoryFeaturedCards = React.useMemo(() => {
+    const published = allProducts.filter(p => p.published !== false);
+    const cards: { category: ProductCategory; product: Product; totalCount: number }[] = [];
+    const seenCatIds = new Set<string>();
+
+    innoCategories.forEach(cat => {
+      const catIdLower = (cat.id || '').toLowerCase();
+      const catSlugLower = (cat.slug || '').toLowerCase();
+      const catNameLower = (cat.name || '').trim().toLowerCase();
+
+      const matching = published.filter(p => {
+        if (p.categoryId === cat.id || p.categoryId === cat.slug) return true;
+        if (catNameLower && (p.categoryName || '').trim().toLowerCase() === catNameLower) return true;
+        const pCat = (p.categoryId || '').toLowerCase();
+        if (pCat && catIdLower && (pCat.includes(catIdLower) || catIdLower.includes(pCat))) return true;
+        if (pCat && catSlugLower && (pCat.includes(catSlugLower) || catSlugLower.includes(pCat))) return true;
+        return false;
+      });
+
+      if (matching.length > 0 && !seenCatIds.has(cat.id)) {
+        seenCatIds.add(cat.id);
+        const featured = matching.find(p => p.featured) || matching[0];
+        cards.push({ category: cat, product: featured, totalCount: matching.length });
+      }
+    });
+
+    return cards;
+  }, [allProducts, innoCategories]);
 
   // Dynamic Multi-Slide Carousel State
   const [currentSlide, setCurrentSlide] = useState(0);
@@ -86,10 +115,23 @@ export const NexalusInnovationsPage: React.FC = () => {
   };
 
   const innoSections = React.useMemo(() => {
-    const list = (heroBanner?.sectionsOrder && heroBanner.sectionsOrder.length > 0)
+    const saved = heroBanner?.sectionsOrder && heroBanner.sectionsOrder.length > 0
       ? heroBanner.sectionsOrder
-      : DEFAULT_INNOVATIONS_SECTIONS;
-    return [...list].sort((a, b) => a.order - b.order);
+      : [];
+    if (saved.length === 0) {
+      return [...DEFAULT_INNOVATIONS_SECTIONS].sort((a, b) => a.order - b.order);
+    }
+    const hasShowcaseMigration = saved.some(s => s.id === 'sec-inno-category-showcase');
+    const normalizedSaved = !hasShowcaseMigration
+      ? saved.map(s =>
+          ['sec-inno-cctv', 'sec-inno-fiber', 'sec-inno-networking'].includes(s.id)
+            ? { ...s, visible: false }
+            : s
+        )
+      : saved;
+    const savedIds = new Set(normalizedSaved.map(s => s.id));
+    const missing = DEFAULT_INNOVATIONS_SECTIONS.filter(d => !savedIds.has(d.id));
+    return [...normalizedSaved, ...missing].sort((a, b) => a.order - b.order);
   }, [heroBanner?.sectionsOrder]);
 
   const isSectionVisible = (secId: string) => {
@@ -365,21 +407,99 @@ export const NexalusInnovationsPage: React.FC = () => {
           </div>
         );
       case 'sec-inno-team':
-        return (
-          <div key="sec-inno-team" id="sec-inno-team">
-            {/* =========================================================================
-          OUR TEAM - NEXALUS INNOVATIONS TECH DIVISION (DIRECTLY AFTER HERO)
-          ========================================================================= */}
-      {heroBanner?.showTeam !== false && (
-        <OurTeamSection division="nexalus-innovations" bgClassName="bg-slate-50/50" />
-      )}
-          </div>
-        );
+        return null;
       case 'sec-inno-projects':
         return (
           <div key="sec-inno-projects" id="sec-inno-projects">
             {/* FEATURED PROJECT GALLERY */}
       <ProjectGallerySection division="nexalus-innovations" />
+          </div>
+        );
+      case 'sec-inno-category-showcase':
+        if (categoryFeaturedCards.length === 0) return null;
+        return (
+          <div key="sec-inno-category-showcase" id="sec-inno-category-showcase">
+            <section className="w-full bg-white py-14 sm:py-20 border-b border-slate-200/90">
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+                <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-slate-200 pb-6">
+                  <div className="space-y-2 max-w-2xl">
+                    <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-xs font-extrabold uppercase tracking-wider">
+                      Hardware &amp; Solutions Catalog
+                    </span>
+                    <h2 className="text-2xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
+                      Explore Products by Category
+                    </h2>
+                    <p className="text-sm text-slate-600">
+                      Select any category showcase below to view all certified models with pre-applied catalog filters.
+                    </p>
+                  </div>
+                  <Link
+                    to="/brands/nexalus-innovations/products"
+                    className="inline-flex items-center gap-2 rounded-xl bg-slate-900 hover:bg-blue-700 px-4 py-2.5 text-xs font-bold text-white transition-colors self-start md:self-auto"
+                  >
+                    <span>View Full Catalog</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </Link>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {categoryFeaturedCards.map(({ category, product, totalCount }) => {
+                    const img =
+                      (product.images && product.images.length > 0 ? product.images[0] : null) ||
+                      '/images/products/cp-bullet.jpg';
+                    return (
+                      <Link
+                        key={category.id}
+                        to={`/brands/nexalus-innovations/products?category=${encodeURIComponent(category.id)}`}
+                        className="group bg-white rounded-2xl border border-slate-200/90 shadow-xs hover:shadow-xl hover:border-blue-300 transition-all duration-300 flex flex-col justify-between overflow-hidden"
+                      >
+                        <div>
+                          <div className="relative h-52 bg-slate-50 border-b border-slate-100 p-5 flex items-center justify-center overflow-hidden">
+                            <span className="absolute top-3 left-3 z-10 inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-white/95 text-slate-800 border border-slate-200 shadow-2xs">
+                              {category.name}
+                            </span>
+                            <span className="absolute top-3 right-3 z-10 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-600 text-white">
+                              {totalCount} {totalCount === 1 ? 'Model' : 'Models'}
+                            </span>
+                            <img
+                              src={img}
+                              alt={product.name}
+                              loading="lazy"
+                              className="max-h-full max-w-full object-contain group-hover:scale-105 transition-transform duration-300"
+                              onError={e => {
+                                (e.currentTarget as HTMLImageElement).src = '/images/products/cp-bullet.jpg';
+                              }}
+                            />
+                          </div>
+
+                          <div className="p-5 space-y-2">
+                            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                              {product.modelNumber ? `Model ${product.modelNumber}` : 'Certified Hardware'}
+                            </div>
+                            <h3 className="text-base font-bold text-slate-900 group-hover:text-blue-700 transition-colors line-clamp-2 leading-snug">
+                              {product.name}
+                            </h3>
+                            <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">
+                              {product.description}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="px-5 pb-5 pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
+                          <span className="text-base font-black text-slate-900">
+                            {product.price ? `₹${product.price.toLocaleString('en-IN')}` : 'Contact for Pricing'}
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-xs font-bold text-blue-700 group-hover:translate-x-0.5 transition-transform">
+                            <span>Explore Category</span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </span>
+                        </div>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
+            </section>
           </div>
         );
       case 'sec-inno-cctv':
@@ -536,30 +656,64 @@ export const NexalusInnovationsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* 6 CCTV PRODUCTS GRID (Revealed by Read More Button) */}
-        {showCctvProducts && (
-          <div className="space-y-4 pt-2 transition-all duration-500">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <div>
-                <h4 className="font-black text-slate-900 text-lg">
-                  Curated CCTV Hardware Portfolio ({cctvProducts.length} Certified Models)
-                </h4>
-                <p className="text-xs text-slate-500">
-                  Click any product to inspect specifications or request instant project quotation
-                </p>
+        {/* 1 FEATURED CCTV PRODUCT (Click to open filtered Products catalog) */}
+        {showCctvProducts && cctvProducts.length > 0 && (() => {
+          const featured = cctvProducts[0];
+          const targetCat = featured.categoryId || cctvCategory?.id || 'cat-nexalus-cctv';
+          const img = (featured.images && featured.images[0]) || '/images/products/cp-bullet.jpg';
+          return (
+            <div className="space-y-4 pt-2 transition-all duration-500">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+                <div>
+                  <h4 className="font-black text-slate-900 text-lg">
+                    Featured {cctvCategory?.name || 'CCTV Surveillance'} Product
+                  </h4>
+                  <p className="text-xs text-slate-500">
+                    Click to explore all {cctvProducts.length} CCTV models in our filtered catalog
+                  </p>
+                </div>
+                <Link
+                  to={`/brands/nexalus-innovations/products?category=${encodeURIComponent(targetCat)}`}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 transition-colors"
+                >
+                  <span>View All {cctvProducts.length} CCTV Products</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
               </div>
-              <span className="text-xs font-bold px-3 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-                {cctvProducts.length} CCTV Products
-              </span>
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-              {cctvProducts.map(product => (
-                <ProductCard key={product.id} product={product} />
-              ))}
+              <Link
+                to={`/brands/nexalus-innovations/products?category=${encodeURIComponent(targetCat)}`}
+                className="group grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs hover:shadow-lg hover:border-blue-300 transition-all"
+              >
+                <div className="h-44 w-full rounded-xl bg-slate-50 border border-slate-100 p-4 flex items-center justify-center overflow-hidden">
+                  <img
+                    src={img}
+                    alt={featured.name}
+                    className="max-h-full max-w-full object-contain group-hover:scale-105 transition-transform duration-300"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <span className="inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                    {cctvCategory?.name || 'CCTV Surveillance'}
+                  </span>
+                  <h5 className="text-lg font-bold text-slate-900 group-hover:text-blue-700 transition-colors">
+                    {featured.name}
+                  </h5>
+                  <p className="text-xs sm:text-sm text-slate-600 line-clamp-2">{featured.description}</p>
+                  <div className="pt-2 flex items-center justify-between gap-4">
+                    <span className="text-base font-black text-slate-900">
+                      {featured.price ? `₹${featured.price.toLocaleString('en-IN')}` : 'Contact for Pricing'}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 group-hover:translate-x-0.5 transition-transform">
+                      <span>Explore Category</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </span>
+                  </div>
+                </div>
+              </Link>
             </div>
-          </div>
-        )}
+          );
+        })()}
         </div>
       </section>
           </div>
@@ -719,30 +873,64 @@ export const NexalusInnovationsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* 6 OPTICAL FIBER PRODUCTS GRID (Revealed by Read More Button) */}
-        {showInternetProducts && (
-          <div className="space-y-4 pt-2 transition-all duration-500">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <div>
-                <h4 className="font-black text-slate-900 text-lg">
-                  Curated Optical Fiber &amp; Wi-Fi Portfolio ({internetProducts.length} Certified Models)
-                </h4>
-                <p className="text-xs text-slate-500">
-                  Click any product to inspect specifications or request instant project quotation
-                </p>
+        {/* 1 FEATURED OPTICAL FIBER PRODUCT (Click to open filtered Products catalog) */}
+        {showInternetProducts && internetProducts.length > 0 && (() => {
+          const featured = internetProducts[0];
+          const targetCat = featured.categoryId || fiberCategory?.id || 'cat-nexalus-internet';
+          const img = (featured.images && featured.images[0]) || '/images/products/fiber-ont.jpg';
+          return (
+            <div className="space-y-4 pt-2 transition-all duration-500">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+                <div>
+                  <h4 className="font-black text-slate-900 text-lg">
+                    Featured {fiberCategory?.name || 'Optical Fiber & Wi-Fi'} Product
+                  </h4>
+                  <p className="text-xs text-slate-500">
+                    Click to explore all {internetProducts.length} Fiber models in our filtered catalog
+                  </p>
+                </div>
+                <Link
+                  to={`/brands/nexalus-innovations/products?category=${encodeURIComponent(targetCat)}`}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200 hover:bg-teal-100 transition-colors"
+                >
+                  <span>View All {internetProducts.length} Fiber Products</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
               </div>
-              <span className="text-xs font-bold px-3 py-1 rounded-full bg-teal-50 text-teal-700 border border-teal-200">
-                {internetProducts.length} Fiber Products
-              </span>
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-              {internetProducts.map(product => (
-                <ProductCard key={product.id} product={product} />
-              ))}
+              <Link
+                to={`/brands/nexalus-innovations/products?category=${encodeURIComponent(targetCat)}`}
+                className="group grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs hover:shadow-lg hover:border-teal-300 transition-all"
+              >
+                <div className="h-44 w-full rounded-xl bg-slate-50 border border-slate-100 p-4 flex items-center justify-center overflow-hidden">
+                  <img
+                    src={img}
+                    alt={featured.name}
+                    className="max-h-full max-w-full object-contain group-hover:scale-105 transition-transform duration-300"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <span className="inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-teal-50 text-teal-700 border border-teal-200">
+                    {fiberCategory?.name || 'High-Speed Fiber Internet'}
+                  </span>
+                  <h5 className="text-lg font-bold text-slate-900 group-hover:text-teal-700 transition-colors">
+                    {featured.name}
+                  </h5>
+                  <p className="text-xs sm:text-sm text-slate-600 line-clamp-2">{featured.description}</p>
+                  <div className="pt-2 flex items-center justify-between gap-4">
+                    <span className="text-base font-black text-slate-900">
+                      {featured.price ? `₹${featured.price.toLocaleString('en-IN')}` : 'Contact for Pricing'}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-600 group-hover:translate-x-0.5 transition-transform">
+                      <span>Explore Category</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </span>
+                  </div>
+                </div>
+              </Link>
             </div>
-          </div>
-        )}
+          );
+        })()}
         </div>
       </section>
           </div>
@@ -901,30 +1089,64 @@ export const NexalusInnovationsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* 6 NETWORKING PRODUCTS GRID (Revealed by Read More Button) */}
-        {showNetworkProducts && (
-          <div className="space-y-4 pt-2 transition-all duration-500">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <div>
-                <h4 className="font-black text-slate-900 text-lg">
-                  Curated Networking &amp; Switching Portfolio ({networkProducts.length} Certified Models)
-                </h4>
-                <p className="text-xs text-slate-500">
-                  Click any product to inspect specifications or request instant project quotation
-                </p>
+        {/* 1 FEATURED NETWORKING PRODUCT (Click to open filtered Products catalog) */}
+        {showNetworkProducts && networkProducts.length > 0 && (() => {
+          const featured = networkProducts[0];
+          const targetCat = featured.categoryId || networkCategory?.id || 'cat-nexalus-networking';
+          const img = (featured.images && featured.images[0]) || '/images/products/poe-switch.jpg';
+          return (
+            <div className="space-y-4 pt-2 transition-all duration-500">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+                <div>
+                  <h4 className="font-black text-slate-900 text-lg">
+                    Featured {networkCategory?.name || 'Networking & Switching'} Product
+                  </h4>
+                  <p className="text-xs text-slate-500">
+                    Click to explore all {networkProducts.length} Networking models in our filtered catalog
+                  </p>
+                </div>
+                <Link
+                  to={`/brands/nexalus-innovations/products?category=${encodeURIComponent(targetCat)}`}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 transition-colors"
+                >
+                  <span>View All {networkProducts.length} Network Products</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
               </div>
-              <span className="text-xs font-bold px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-                {networkProducts.length} Network Products
-              </span>
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-              {networkProducts.map(product => (
-                <ProductCard key={product.id} product={product} />
-              ))}
+              <Link
+                to={`/brands/nexalus-innovations/products?category=${encodeURIComponent(targetCat)}`}
+                className="group grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs hover:shadow-lg hover:border-indigo-300 transition-all"
+              >
+                <div className="h-44 w-full rounded-xl bg-slate-50 border border-slate-100 p-4 flex items-center justify-center overflow-hidden">
+                  <img
+                    src={img}
+                    alt={featured.name}
+                    className="max-h-full max-w-full object-contain group-hover:scale-105 transition-transform duration-300"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <span className="inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                    {networkCategory?.name || 'Enterprise Networking'}
+                  </span>
+                  <h5 className="text-lg font-bold text-slate-900 group-hover:text-indigo-700 transition-colors">
+                    {featured.name}
+                  </h5>
+                  <p className="text-xs sm:text-sm text-slate-600 line-clamp-2">{featured.description}</p>
+                  <div className="pt-2 flex items-center justify-between gap-4">
+                    <span className="text-base font-black text-slate-900">
+                      {featured.price ? `₹${featured.price.toLocaleString('en-IN')}` : 'Contact for Pricing'}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 group-hover:translate-x-0.5 transition-transform">
+                      <span>Explore Category</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </span>
+                  </div>
+                </div>
+              </Link>
             </div>
-          </div>
-        )}
+          );
+        })()}
         </div>
       </section>
           </div>

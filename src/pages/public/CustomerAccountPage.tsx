@@ -19,6 +19,7 @@ import { CartPlanItem } from '../../types';
 import { PlanOrderModal } from '../../components/common/PlanOrderModal';
 import { PlanOrder } from '../../types';
 import { DocumentViewerModal } from '../../components/common/DocumentViewerModal';
+import { BroadbandPlansCarousel } from '../../components/common/BroadbandPlansCarousel';
 import { formatIndianCurrency, formatDateIndian } from '../../utils/documentGenerator';
 import { Enquiry, CustomerDeliveryAddress, CompanyScopeId } from '../../types';
 import {
@@ -524,7 +525,21 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
         planName.includes('milk')
       );
 
-      const isNi = (
+      const providerName = (order.providerName || '').toLowerCase().trim();
+      const speedText = (order.speed || '').toLowerCase().trim();
+      const isBroadbandPlanOrder =
+        speedText.includes('mbps') ||
+        speedText.includes('gbps') ||
+        providerName.includes('airtel') ||
+        providerName.includes('bsnl') ||
+        providerName.includes('railwire') ||
+        providerName.includes('one broadband') ||
+        planId.startsWith('airtel') ||
+        planId.startsWith('bsnl') ||
+        planId.startsWith('railwire') ||
+        planId.startsWith('one-');
+
+      const isNi = !isBroadbandPlanOrder && (
         orderComp === 'nexalus-innovations' ||
         orderBrand === 'nexalus-innovations' ||
         planId.startsWith('prod-ni') ||
@@ -571,6 +586,13 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
       setActiveSection(sec);
     }
   }, [location.search]);
+
+  // Redirect already logged-in users away from /login or /register straight to their profile section
+  useEffect(() => {
+    if (isAuthenticated && currentUser && (location.pathname === '/login' || location.pathname === '/register')) {
+      navigate('/account?section=my_profile', { replace: true });
+    }
+  }, [isAuthenticated, currentUser, location.pathname, navigate]);
 
   // Scoped Cart Items strictly for the current company
   const scopedCartItems = useMemo(() => {
@@ -746,8 +768,9 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
             );
           }, 350);
         } else {
-          // Stay on /account to see the Subscriber Portal
-          navigate('/account', { replace: true });
+          // Redirect to my_profile section after login
+          const profilePath = brandScope ? `/brands/${brandScope}/account?section=my_profile` : '/account?section=my_profile';
+          navigate(profilePath, { replace: true });
         }
       } else {
         setLoginError(res.error || 'Invalid email or password.');
@@ -814,12 +837,30 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
       if (result.success) {
         success(
           'Registration Successful!',
-          'Your subscriber account has been created. Please sign in with your email and password.'
+          'Your subscriber account has been created and you are now signed in.'
         );
-        setLoginEmail(emailClean);
-        setLoginPassword('');
         setRegError(null);
-        setAuthMode('login');
+
+        let pendingPlan: any = null;
+        try {
+          const raw = sessionStorage.getItem('nexalus_pending_order_plan');
+          if (raw) {
+            pendingPlan = JSON.parse(raw);
+            sessionStorage.removeItem('nexalus_pending_order_plan');
+          }
+        } catch {}
+
+        if (pendingPlan) {
+          navigate('/', { replace: true });
+          setTimeout(() => {
+            window.dispatchEvent(
+              new CustomEvent('open_plan_order_direct', { detail: pendingPlan })
+            );
+          }, 350);
+        } else {
+          const profilePath = brandScope ? `/brands/${brandScope}/account?section=my_profile` : '/account?section=my_profile';
+          navigate(profilePath, { replace: true });
+        }
       } else {
         setRegError(result.error || 'Registration failed. Please try again.');
       }
@@ -1312,25 +1353,7 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                        Date of Birth <span className="text-slate-400 font-normal">(DOB)</span>
-                      </label>
-                      <div className="relative">
-                        <Calendar className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="date"
-                          name="customer_reg_dob"
-                          value={regDob}
-                          onChange={e => setRegDob(e.target.value)}
-                          max={new Date().toISOString().split('T')[0]}
-                          className="w-full pl-9 pr-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600 focus:bg-white transition-colors"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
+                  <div>
                       <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
                         Mobile / WhatsApp <span className="text-rose-500">*</span>
                       </label>
@@ -1357,7 +1380,6 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
                           className="w-full pl-9 pr-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600 focus:bg-white transition-colors"
                         />
                       </div>
-                    </div>
                   </div>
 
                   <div>
@@ -1774,7 +1796,7 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
         <div className="flex flex-col lg:flex-row gap-6 items-start">
           {/* SIDEBAR NAVIGATION (Desktop Sticky & Mobile Drawer) */}
           <aside
-            className={`fixed inset-y-0 left-0 z-50 w-72 bg-white shadow-2xl lg:shadow-xs lg:sticky lg:top-20 lg:z-10 lg:self-start lg:w-64 lg:rounded-2xl border border-slate-200/90 lg:block transition-transform duration-200 max-h-[calc(100vh-6rem)] overflow-y-auto ${
+            className={`fixed inset-y-0 left-0 z-50 w-72 bg-white shadow-2xl lg:shadow-xs lg:sticky lg:top-20 lg:z-10 lg:self-start lg:w-64 lg:shrink-0 lg:rounded-2xl border border-slate-200/90 lg:block transition-transform duration-200 max-h-[calc(100vh-6rem)] overflow-y-auto ${
               isMobileSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
             }`}
           >
@@ -1883,12 +1905,15 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
           )}
 
           {/* MAIN CONTENT AREA */}
-          <main className="flex-1 w-full space-y-6">
+          <main className="flex-1 min-w-0 w-full lg:w-auto space-y-6">
             {/* ------------------------------------------------------------- */}
             {/* 1. ACCOUNT SUMMARY (Scoped by Company) */}
             {/* ------------------------------------------------------------- */}
             {activeSection === 'account_summary' && (
               <div className="space-y-6 animate-in fade-in duration-200">
+                {/* PLANS & PRICING SLIDING CAROUSEL — Only for Nexalus LLP Broadband scope */}
+                {effectiveScope === 'nexalus-llp' && <BroadbandPlansCarousel />}
+
                 {/* HERO CARD SCOPED BY COMPANY */}
                 {effectiveScope === 'am-distributors' ? (
                   /* A.M. Distributors Chiplun - Real FMCG & Logistics Customer Summary */
@@ -2364,7 +2389,9 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
             {/* 2. ORDERS & CHALLANS (Scoped by Company) */}
             {/* ------------------------------------------------------------- */}
             {activeSection === 'broadband_orders' && (
-              <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/90 shadow-xs space-y-6 animate-in fade-in duration-200">
+              <div className="space-y-6 animate-in fade-in duration-200">
+                {effectiveScope === 'nexalus-llp' && <BroadbandPlansCarousel />}
+                <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/90 shadow-xs space-y-6">
                 <div className="border-b border-slate-100 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <h2 className="text-lg font-black text-slate-900 tracking-tight">
@@ -2547,6 +2574,7 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
                     </table>
                   </div>
                 )}
+              </div>
               </div>
             )}
 

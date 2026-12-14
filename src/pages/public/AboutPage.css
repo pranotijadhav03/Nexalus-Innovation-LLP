@@ -1,0 +1,33 @@
+.about-hero,
+.about-capabilities,
+.about-team {
+  background-repeat: no-repeat;
+  background-size: cover;
+}
+
+.about-hero {
+  --about-overlay: linear-gradient(105deg, #fbfdff 4%, rgb(247 251 255 / 94%) 36%, rgb(233 242 254 / 69%) 100%);
+  background-color: #edf4ff;
+  background-image: var(--about-overlay), url('/images/about/architecture-backdrop.webp');
+  background-position: center, center 49%;
+}
+
+.about-overview-visual {
+  background: radial-gradient(ellipse at 52% 54%, #e7f1ff 0%, #f5f9ff 58%, #fff 78%);
+}
+
+.about-capabilities {
+  background-color: #f4f7fc;
+}
+
+.about-team {
+  background-color: white;
+  background-image: linear-gradient(180deg, rgb(243 248 255 / 83%), #fff min(60%, 21rem)), url('/images/about/workspace-backdrop.webp');
+  background-position: center, center 36%;
+}
+
+@media (max-width: 767px) {
+  .about-hero {
+    --about-overlay: linear-gradient(180deg, #f7fbff 0%, rgb(247 251 255 / 94%) 45%, rgb(237 246 255 / 76%) 100%);
+  }
+}

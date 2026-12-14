@@ -56,7 +56,7 @@ export const ScrollToTop: React.FC = () => {
 
 export const PublicLayout: React.FC = () => {
   const location = useLocation();
-  const { currentUser, isAuthenticated, isCustomer, isLoading } = useAuth();
+  const { currentUser, isAuthenticated, isLoading } = useAuth();
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
   const [modalView, setModalView] = useState<CustomerModalView>('choice');
   const [modalPrompt, setModalPrompt] = useState<string | null>(null);
@@ -110,7 +110,7 @@ export const PublicLayout: React.FC = () => {
   useEffect(() => {
     const handleDirectOrder = (e: any) => {
       if (e?.detail) {
-        if (!isCustomer) {
+        if (!isAuthenticated) {
           try {
             sessionStorage.setItem('nexalus_pending_order_plan', JSON.stringify(e.detail));
           } catch {}
@@ -130,7 +130,7 @@ export const PublicLayout: React.FC = () => {
     window.addEventListener('open_plan_order_direct', handleDirectOrder);
     return () => window.removeEventListener('open_plan_order_direct', handleDirectOrder);
     
-  }, [isCustomer]);
+  }, [isAuthenticated]);
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 relative">

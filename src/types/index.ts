@@ -348,6 +348,15 @@ export function validateBroadbandProvider(provider: Partial<BroadbandProvider>):
   };
 }
 
+export interface ServiceEnquiryField {
+  id: string;
+  label: string;
+  type: 'text' | 'number' | 'tel' | 'select' | 'textarea';
+  placeholder?: string;
+  required?: boolean;
+  options?: string[];
+}
+
 export interface Service {
   id: string;
   brandId: BrandId | 'nexalus';
@@ -361,6 +370,12 @@ export interface Service {
   featured: boolean;
   published: boolean;
   imageUrl?: string;
+  enquiryEnabled?: boolean;
+  enquiryButtonLabel?: string;
+  enquiryFormTitle?: string;
+  enquiryFormSubtitle?: string;
+  enquiryPlaceholder?: string;
+  enquiryFields?: ServiceEnquiryField[];
   createdAt: string;
   updatedAt: string;
 }

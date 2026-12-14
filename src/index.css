@@ -278,26 +278,54 @@
 
 
 
-/* Infinite Auto-scrolling Horizontal Team Marquee */
-@keyframes teamScrollLeft {
-  0% {
-    transform: translateX(0);
+/* Keep the native picker on browsers that don't support styling its menu. */
+@supports (appearance: base-select) {
+  .coverage-select,
+  .coverage-select::picker(select) {
+    appearance: base-select;
   }
-  100% {
-    transform: translateX(-50%);
+
+  .coverage-select::picker-icon {
+    display: none;
   }
-}
 
-.animate-team-scroll {
-  display: flex;
-  width: max-content;
-  animation: teamScrollLeft 35s linear infinite;
-  will-change: transform;
-}
+  .coverage-select::picker(select) {
+    max-block-size: min(22rem, 50vh);
+    margin-block: 0.35rem;
+    padding: 0.35rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 0.875rem;
+    background: white;
+    color: #0f172a;
+    box-shadow: 0 12px 32px rgb(15 23 42 / 0.14);
+  }
 
-.animate-team-scroll:hover,
-.animate-team-scroll:active {
-  animation-play-state: paused;
+  .coverage-select option {
+    min-height: 2.5rem;
+    padding: 0.5rem 0.625rem;
+    border-radius: 0.5rem;
+  }
+
+  .coverage-select option:is(:hover, :focus-visible, :checked) {
+    background: #eff6ff;
+    color: #1e40af;
+  }
+
+  .coverage-select option:focus-visible {
+    outline: 2px solid #3b82f6;
+    outline-offset: -2px;
+  }
+
+  .coverage-select[data-theme='dark']::picker(select) {
+    border-color: #475569;
+    background: #0f172a;
+    color: #f8fafc;
+  }
+
+  .coverage-select[data-theme='dark'] option:is(:hover, :focus-visible, :checked) {
+    background: #1e3a5f;
+    color: #dbeafe;
+  }
 }
 
 /* Card Zoom In & Out Hover Effects */

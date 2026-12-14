@@ -14,7 +14,7 @@ import {
   deleteSolutionRequirement,
   getCachedSolutionRequirements
 } from '../../firebase/services';
-import { Service, BrandId, SolutionRequirement } from '../../types';
+import { Service, ServiceEnquiryField, BrandId, SolutionRequirement } from '../../types';
 import { AdminOutletContext } from '../../components/admin/AdminLayout';
 import { Input, TextArea, Select } from '../../components/common/Input';
 import { Button } from '../../components/common/Button';
@@ -63,6 +63,12 @@ export const AdminServicesPage: React.FC = () => {
   ]);
   const [targetAudience, setTargetAudience] = useState('Residential, Commercial');
   const [published, setPublished] = useState(true);
+  const [enquiryEnabled, setEnquiryEnabled] = useState(true);
+  const [enquiryButtonLabel, setEnquiryButtonLabel] = useState('Request Quote / Enquire');
+  const [enquiryFormTitle, setEnquiryFormTitle] = useState('');
+  const [enquiryFormSubtitle, setEnquiryFormSubtitle] = useState('');
+  const [enquiryPlaceholder, setEnquiryPlaceholder] = useState('');
+  const [enquiryFields, setEnquiryFields] = useState<ServiceEnquiryField[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const [deleteCandidate, setDeleteCandidate] = useState<Service | null>(null);
 
@@ -117,6 +123,12 @@ export const AdminServicesPage: React.FC = () => {
     setFeatures(['Certified technical deployment', 'Dedicated warranty support']);
     setTargetAudience('Residential, Commercial');
     setPublished(true);
+    setEnquiryEnabled(true);
+    setEnquiryButtonLabel(defaultBrand === 'am-distributors' ? 'Book Route Supply / Inquire' : 'Request Service Quote');
+    setEnquiryFormTitle('');
+    setEnquiryFormSubtitle('');
+    setEnquiryPlaceholder('');
+    setEnquiryFields([]);
     setIsModalOpen(true);
   };
 
@@ -130,6 +142,12 @@ export const AdminServicesPage: React.FC = () => {
     setFeatures(service.features || []);
     setTargetAudience(service.targetAudience.join(', '));
     setPublished(service.published);
+    setEnquiryEnabled(service.enquiryEnabled !== false);
+    setEnquiryButtonLabel(service.enquiryButtonLabel || 'Request Service Quote');
+    setEnquiryFormTitle(service.enquiryFormTitle || '');
+    setEnquiryFormSubtitle(service.enquiryFormSubtitle || '');
+    setEnquiryPlaceholder(service.enquiryPlaceholder || '');
+    setEnquiryFields(service.enquiryFields || []);
     setIsModalOpen(true);
   };
 
@@ -157,7 +175,13 @@ export const AdminServicesPage: React.FC = () => {
           iconName,
           features,
           targetAudience: audienceArr,
-          published
+          published,
+          enquiryEnabled,
+          enquiryButtonLabel: enquiryButtonLabel.trim() || undefined,
+          enquiryFormTitle: enquiryFormTitle.trim() || undefined,
+          enquiryFormSubtitle: enquiryFormSubtitle.trim() || undefined,
+          enquiryPlaceholder: enquiryPlaceholder.trim() || undefined,
+          enquiryFields: enquiryFields.filter(f => f.label.trim())
         });
         success('Service Updated', `${title} updated.`);
       } else {
@@ -171,7 +195,13 @@ export const AdminServicesPage: React.FC = () => {
           features,
           targetAudience: audienceArr,
           published,
-          featured: false
+          featured: false,
+          enquiryEnabled,
+          enquiryButtonLabel: enquiryButtonLabel.trim() || undefined,
+          enquiryFormTitle: enquiryFormTitle.trim() || undefined,
+          enquiryFormSubtitle: enquiryFormSubtitle.trim() || undefined,
+          enquiryPlaceholder: enquiryPlaceholder.trim() || undefined,
+          enquiryFields: enquiryFields.filter(f => f.label.trim())
         });
         success('Service Created', `${title} added.`);
       }
@@ -497,6 +527,203 @@ export const AdminServicesPage: React.FC = () => {
             value={targetAudience}
             onChange={e => setTargetAudience(e.target.value)}
           />
+
+          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                  Service Enquiry Form Settings
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Customize how customers enquire for this specific service.
+                </p>
+              </div>
+              <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={enquiryEnabled}
+                  onChange={e => setEnquiryEnabled(e.target.checked)}
+                  className="rounded text-blue-600 w-4 h-4"
+                />
+                Enable Enquiry Form
+              </label>
+            </div>
+
+            {enquiryEnabled && (
+              <div className="space-y-3 pt-2 border-t border-slate-200/80">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Input
+                    label="Enquiry Button Label"
+                    placeholder="e.g. Request Service Quote"
+                    value={enquiryButtonLabel}
+                    onChange={e => setEnquiryButtonLabel(e.target.value)}
+                  />
+                  <Input
+                    label="Enquiry Modal Title (Optional)"
+                    placeholder="e.g. Book Cold-Chain Delivery"
+                    value={enquiryFormTitle}
+                    onChange={e => setEnquiryFormTitle(e.target.value)}
+                  />
+                </div>
+                <Input
+                  label="Enquiry Modal Subtitle (Optional)"
+                  placeholder="Short instruction shown at top of the enquiry form..."
+                  value={enquiryFormSubtitle}
+                  onChange={e => setEnquiryFormSubtitle(e.target.value)}
+                />
+                <Input
+                  label="Requirement Field Placeholder (Optional)"
+                  placeholder="e.g. Specify site location, number of units, or schedule..."
+                  value={enquiryPlaceholder}
+                  onChange={e => setEnquiryPlaceholder(e.target.value)}
+                />
+
+                {/* Custom Form Fields Builder */}
+                <div className="pt-3 border-t border-slate-200/80 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="text-xs font-bold text-slate-800">
+                        Custom Form Fields ({enquiryFields.length})
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        Add extra fields (e.g. Camera Count, Bandwidth, Delivery Time) to this service&apos;s form.
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      icon={<Plus className="w-3.5 h-3.5" />}
+                      onClick={() =>
+                        setEnquiryFields(prev => [
+                          ...prev,
+                          {
+                            id: `fld-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+                            label: '',
+                            type: 'text',
+                            placeholder: '',
+                            required: false
+                          }
+                        ])
+                      }
+                    >
+                      Add Field
+                    </Button>
+                  </div>
+
+                  {enquiryFields.map((fld, idx) => (
+                    <div
+                      key={fld.id}
+                      className="p-3 rounded-xl bg-white border border-slate-200 space-y-2.5"
+                    >
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                        <div className="sm:col-span-5">
+                          <Input
+                            label={`Field ${idx + 1} Label`}
+                            placeholder="e.g. Number of Cameras"
+                            value={fld.label}
+                            onChange={e =>
+                              setEnquiryFields(prev =>
+                                prev.map(item =>
+                                  item.id === fld.id ? { ...item, label: e.target.value } : item
+                                )
+                              )
+                            }
+                          />
+                        </div>
+                        <div className="sm:col-span-4">
+                          <Select
+                            label="Field Type"
+                            value={fld.type}
+                            onChange={e =>
+                              setEnquiryFields(prev =>
+                                prev.map(item =>
+                                  item.id === fld.id
+                                    ? { ...item, type: e.target.value as ServiceEnquiryField['type'] }
+                                    : item
+                                )
+                              )
+                            }
+                            options={[
+                              { value: 'text', label: 'Text' },
+                              { value: 'number', label: 'Number' },
+                              { value: 'tel', label: 'Phone / Mobile' },
+                              { value: 'select', label: 'Dropdown (Select)' },
+                              { value: 'textarea', label: 'Long Text (Textarea)' }
+                            ]}
+                          />
+                        </div>
+                        <div className="sm:col-span-3 flex items-center justify-between gap-2 pb-1">
+                          <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(fld.required)}
+                              onChange={e =>
+                                setEnquiryFields(prev =>
+                                  prev.map(item =>
+                                    item.id === fld.id ? { ...item, required: e.target.checked } : item
+                                  )
+                                )
+                              }
+                              className="rounded text-blue-600 w-3.5 h-3.5"
+                            />
+                            Required
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEnquiryFields(prev => prev.filter(item => item.id !== fld.id))
+                            }
+                            className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            title="Remove Field"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <Input
+                          label="Placeholder (Optional)"
+                          placeholder="e.g. Enter count..."
+                          value={fld.placeholder || ''}
+                          onChange={e =>
+                            setEnquiryFields(prev =>
+                              prev.map(item =>
+                                item.id === fld.id ? { ...item, placeholder: e.target.value } : item
+                              )
+                            )
+                          }
+                        />
+                        {fld.type === 'select' && (
+                          <Input
+                            label="Dropdown Options (comma-separated)"
+                            placeholder="e.g. 4 Cameras, 8 Cameras, 16+ Cameras"
+                            value={(fld.options || []).join(', ')}
+                            onChange={e =>
+                              setEnquiryFields(prev =>
+                                prev.map(item =>
+                                  item.id === fld.id
+                                    ? {
+                                        ...item,
+                                        options: e.target.value
+                                          .split(',')
+                                          .map(s => s.trim())
+                                          .filter(Boolean)
+                                      }
+                                    : item
+                                )
+                              )
+                            }
+                          />
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
 
           <div className="pt-2 flex items-center justify-between border-t border-slate-100">
             <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700">

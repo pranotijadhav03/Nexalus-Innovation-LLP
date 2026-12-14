@@ -14,7 +14,7 @@ export const PlanCard: React.FC<PlanCardProps> = ({ plan }) => {
   const [showDetails, setShowDetails] = useState(false);
   const [imageError, setImageError] = useState(false);
   const [isAddedRecently, setIsAddedRecently] = useState(false);
-  const { isCustomer } = useAuth();
+  const { isAuthenticated } = useAuth();
   const { success, info } = useToast();
 
   const handleAddToCart = () => {
@@ -43,7 +43,7 @@ export const PlanCard: React.FC<PlanCardProps> = ({ plan }) => {
       brandId: 'one-broadband'
     };
 
-    if (!isCustomer) {
+    if (!isAuthenticated) {
       try {
         sessionStorage.setItem('nexalus_pending_order_plan', JSON.stringify(planDetail));
       } catch {}

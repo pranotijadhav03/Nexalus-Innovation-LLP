@@ -570,6 +570,15 @@ export function getCachedBroadbandPlans(providerId?: string): BroadbandPlan[] {
   return plans;
 }
 
+const PUBLISHED_BROADBAND_CACHE = 'nexalus_published_broadband_catalog';
+
+export function getCachedPublishedBroadbandPlans(providerId?: string): BroadbandPlan[] {
+  const published = getLocalItem<BroadbandPlan[] | null>(PUBLISHED_BROADBAND_CACHE, null);
+  return (published ?? getCachedBroadbandPlans())
+    .filter(plan => plan.published === true && (!providerId || plan.providerId === providerId))
+    .map(alignPlanSpeedWithDetails);
+}
+
 export function getCachedBroadbandProviders(enabledOnly = false): BroadbandProvider[] {
   let providers = getLocalItem<BroadbandProvider[]>(STORAGE_KEYS.BROADBAND_PROVIDERS, initialBroadbandProviders);
   if (enabledOnly) {
@@ -1435,7 +1444,7 @@ export async function getBroadbandPlans(
     plans = plans.filter(p => p.providerId === options.providerId);
   }
   if (options?.publishedOnly) {
-    plans = plans.filter(p => p.published);
+    plans = plans.filter(plan => plan.published === true);
   }
   if (options?.city) {
     const cityQuery = options.city.toLowerCase();
@@ -2018,6 +2027,8 @@ export async function deleteProject(id: string): Promise<boolean> {
 // ----------------------------------------------------
 // ENQUIRIES & LEADS
 // ----------------------------------------------------
+const newestEnquiryFirst = (a: Enquiry, b: Enquiry) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0);
+
 export async function getEnquiries(brandScope?: BrandId | 'all', statusFilter?: string): Promise<Enquiry[]> {
   if (isFirebaseConfigured && db) {
     try {
@@ -2034,8 +2045,8 @@ export async function getEnquiries(brandScope?: BrandId | 'all', statusFilter?: 
       const snapshot = await withTimeout(getDocs(q), 1200);
       if (!snapshot.empty) {
         return snapshot.docs
-          .map(d => d.data() as Enquiry)
-          .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+          .map(d => ({ ...d.data(), id: d.id }) as Enquiry)
+          .sort(newestEnquiryFirst);
       }
     } catch (e) {
       console.warn('Firestore getEnquiries error:', e);
@@ -2058,42 +2069,106 @@ export async function getEnquiries(brandScope?: BrandId | 'all', statusFilter?: 
   if (statusFilter && statusFilter !== 'all') {
     enquiries = enquiries.filter(e => e.status === statusFilter);
   }
-  return enquiries.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  return enquiries.sort(newestEnquiryFirst);
+}
+
+export function subscribeToEnquiries(
+  onEnquiries: (enquiries: Enquiry[]) => void,
+  onError: (error: Error) => void
+): () => void {
+  const emitLocal = () => onEnquiries(getCachedEnquiries('all').sort(newestEnquiryFirst));
+  const handleUpdate = (event: Event) => {
+    if ((event as CustomEvent<{ key: string }>).detail?.key === STORAGE_KEYS.ENQUIRIES) emitLocal();
+  };
+
+  emitLocal();
+  window.addEventListener('nexalus_data_update', handleUpdate);
+
+  let unsubFirestore: (() => void) | null = null;
+  if (isFirebaseConfigured && db) {
+    unsubFirestore = onSnapshot(
+      collection(db, 'enquiries'),
+      snapshot => {
+        const remote = snapshot.docs.map(entry => ({ ...entry.data(), id: entry.id }) as Enquiry);
+        const local = getCachedEnquiries('all');
+        const mergedMap = new Map<string, Enquiry>();
+        local.forEach(e => mergedMap.set(e.id, e));
+        remote.forEach(e => mergedMap.set(e.id, e));
+        const merged = Array.from(mergedMap.values()).sort(newestEnquiryFirst);
+        setLocalItem(STORAGE_KEYS.ENQUIRIES, merged);
+        onEnquiries(merged);
+      },
+      err => {
+        console.warn('Firestore enquiries subscription error, falling back to local cache:', err);
+        emitLocal();
+        if (getCachedEnquiries('all').length === 0) {
+          onError(err);
+        }
+      }
+    );
+  }
+
+  return () => {
+    if (unsubFirestore) unsubFirestore();
+    window.removeEventListener('nexalus_data_update', handleUpdate);
+  };
+}
+
+function newEnquiryId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  const suffix = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  return `enq-${suffix}`;
 }
 
 export async function submitEnquiry(
   data: Omit<Enquiry, 'id' | 'status' | 'createdAt' | 'updatedAt'>
 ): Promise<{ success: boolean; id: string; message: string }> {
-  // Normalize & validate
-  if (!data.customerName.trim() || !data.phone.trim() || !data.email.trim()) {
-    throw new Error('Please provide name, phone and valid email.');
+  const customerName = data.customerName.trim();
+  const phone = data.phone.trim();
+  const email = data.email.trim();
+  if (!customerName || !phone) {
+    throw new Error('Please enter your name and mobile number.');
+  }
+  if (data.enquiryType !== 'coverage' && !email) {
+    throw new Error('Please enter your email address.');
   }
 
-  const id = 'enq-' + Math.floor(100000 + Math.random() * 900000);
+  const id = newEnquiryId();
   const now = new Date().toISOString();
   const newEnquiry: Enquiry = {
     ...data,
+    customerName,
+    phone,
+    email,
     id,
     status: 'new',
     createdAt: now,
     updatedAt: now
   };
 
-  if (isFirebaseConfigured && db) {
+  if (isFirebaseConfigured) {
     try {
-      await setDoc(doc(db, 'enquiries', id), newEnquiry);
+      if (!db || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+        throw new Error('Firestore is unavailable.');
+      }
+      await setDoc(doc(db, 'enquiries', id), cleanFirestoreData(newEnquiry));
     } catch (e) {
-      console.warn('Firestore submitEnquiry error:', e);
+      console.warn('Firestore submitEnquiry error, falling back to local persistence:', e);
     }
   }
 
   const enquiries = getLocalItem<Enquiry[]>(STORAGE_KEYS.ENQUIRIES, initialEnquiries);
-  setLocalItem(STORAGE_KEYS.ENQUIRIES, [newEnquiry, ...enquiries]);
-  await addAuditLog(
-    'NEW_ENQUIRY_RECEIVED',
-    `Received enquiry #${id} from ${newEnquiry.customerName} (${newEnquiry.phone})`,
-    newEnquiry.brandId === 'general' ? undefined : newEnquiry.brandId
-  );
+  setLocalItem(STORAGE_KEYS.ENQUIRIES, [newEnquiry, ...(Array.isArray(enquiries) ? enquiries : initialEnquiries)]);
+  try {
+    window.dispatchEvent(new CustomEvent('nexalus_data_update', { detail: { key: STORAGE_KEYS.ENQUIRIES } }));
+  } catch {}
+  if (!isFirebaseConfigured || auth?.currentUser) {
+    void addAuditLog(
+      'NEW_ENQUIRY_RECEIVED',
+      `Received enquiry #${id} from ${newEnquiry.customerName} (${newEnquiry.phone})`,
+      newEnquiry.brandId === 'general' ? undefined : newEnquiry.brandId
+    );
+  }
 
   return {
     success: true,
@@ -2105,7 +2180,7 @@ export async function submitEnquiry(
 export async function createManualEnquiry(
   data: Omit<Enquiry, 'id' | 'createdAt' | 'updatedAt'>
 ): Promise<Enquiry> {
-  const id = 'enq-' + Math.floor(100000 + Math.random() * 900000);
+  const id = newEnquiryId();
   const now = new Date().toISOString();
   const newEnquiry: Enquiry = {
     ...data,
@@ -2114,25 +2189,21 @@ export async function createManualEnquiry(
     updatedAt: now
   };
 
-  if (isFirebaseConfigured && db) {
-    try {
-      await withTimeout(setDoc(doc(db, 'enquiries', id), newEnquiry), 5000);
-    } catch (e) {
-      console.warn('Firestore createManualEnquiry error:', e);
-    }
+  if (isFirebaseConfigured) {
+    if (!db) throw new Error('Firestore is unavailable.');
+    await setDoc(doc(db, 'enquiries', id), cleanFirestoreData(newEnquiry));
   }
 
   const enquiries = getLocalItem<Enquiry[]>(STORAGE_KEYS.ENQUIRIES, initialEnquiries);
   const updatedList = [newEnquiry, ...enquiries.filter(e => e.id !== id)];
   setLocalItem(STORAGE_KEYS.ENQUIRIES, updatedList);
 
-  await addAuditLog(
+  void addAuditLog(
     'MANUAL_ENQUIRY_CREATED',
     `Admin created manual lead #${id} for ${newEnquiry.customerName} (${newEnquiry.phone})`,
     newEnquiry.brandId === 'general' ? undefined : newEnquiry.brandId
   );
 
-  window.dispatchEvent(new CustomEvent('nexalus_data_update', { detail: { key: STORAGE_KEYS.ENQUIRIES } }));
   return newEnquiry;
 }
 
@@ -2283,10 +2354,17 @@ export function subscribeToPlanOrders(callback: (orders: PlanOrder[]) => void): 
       unsubFirestore = onSnapshot(
         q,
         (snap) => {
-          const list: PlanOrder[] = [];
-          snap.forEach(d => list.push(d.data() as PlanOrder));
-          setLocalItem(STORAGE_KEYS.PLAN_ORDERS, list);
-          callback(list);
+          const remote: PlanOrder[] = [];
+          snap.forEach(d => remote.push(d.data() as PlanOrder));
+          const local = getCachedPlanOrders();
+          const mergedMap = new Map<string, PlanOrder>();
+          local.forEach(o => mergedMap.set(o.id, o));
+          remote.forEach(o => mergedMap.set(o.id, o));
+          const merged = Array.from(mergedMap.values()).sort(
+            (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+          );
+          setLocalItem(STORAGE_KEYS.PLAN_ORDERS, merged);
+          callback(merged);
         },
         (err) => {
           console.warn('Firestore plan_orders subscription error:', err);
@@ -2944,56 +3022,43 @@ export function clearPlanCart(companyId?: string, explicitUserId?: string | any)
 }
 
 export async function updateEnquiryStatus(
-  id: string,
+  current: Enquiry,
   status: EnquiryStatus,
   internalNotes?: string,
   assignedTo?: string
-): Promise<Enquiry | null> {
-  const enquiries = getLocalItem<Enquiry[]>(STORAGE_KEYS.ENQUIRIES, initialEnquiries);
-  const index = enquiries.findIndex(e => e.id === id);
-  if (index === -1) return null;
-
-  const current = enquiries[index];
-  const updated: Enquiry = {
-    ...current,
+): Promise<Enquiry> {
+  const changes = {
     status,
-    internalNotes: internalNotes !== undefined ? internalNotes : current.internalNotes,
-    assignedTo: assignedTo !== undefined ? assignedTo : current.assignedTo,
+    ...(internalNotes !== undefined && { internalNotes }),
+    ...(assignedTo !== undefined && { assignedTo }),
     updatedAt: new Date().toISOString()
   };
+  const updated = { ...current, ...changes };
 
-  if (isFirebaseConfigured && db) {
-    try {
-      await updateDoc(doc(db, 'enquiries', id), {
-        status,
-        internalNotes: updated.internalNotes,
-        assignedTo: updated.assignedTo,
-        updatedAt: updated.updatedAt
-      });
-    } catch (e) {
-      console.warn('Firestore updateEnquiryStatus error:', e);
-    }
+  if (isFirebaseConfigured) {
+    if (!db) throw new Error('Firestore is unavailable.');
+    await updateDoc(doc(db, 'enquiries', current.id), changes);
   }
 
-  enquiries[index] = updated;
-  setLocalItem(STORAGE_KEYS.ENQUIRIES, enquiries);
-  await addAuditLog(
+  const enquiries = getLocalItem<Enquiry[]>(STORAGE_KEYS.ENQUIRIES, initialEnquiries);
+  setLocalItem(STORAGE_KEYS.ENQUIRIES, enquiries.map(entry => entry.id === current.id ? { ...entry, ...changes } : entry));
+  void addAuditLog(
     'UPDATE_ENQUIRY',
-    `Updated enquiry #${id} status to '${status}'`,
+    `Updated enquiry #${current.id} status to '${status}'`,
     updated.brandId === 'general' ? undefined : updated.brandId
   );
   return updated;
 }
 
-export async function deleteEnquiry(id: string): Promise<boolean> {
-  const enquiries = getLocalItem<Enquiry[]>(STORAGE_KEYS.ENQUIRIES, initialEnquiries);
-  const target = enquiries.find(e => e.id === id);
-  if (!target) return false;
+export async function deleteEnquiry(target: Enquiry): Promise<void> {
+  if (isFirebaseConfigured) {
+    if (!db) throw new Error('Firestore is unavailable.');
+    await deleteDoc(doc(db, 'enquiries', target.id));
+  }
 
-  const updated = enquiries.filter(e => e.id !== id);
-  setLocalItem(STORAGE_KEYS.ENQUIRIES, updated);
-  await addAuditLog('DELETE_ENQUIRY', `Removed enquiry record #${id}`, target.brandId === 'general' ? undefined : target.brandId);
-  return true;
+  const enquiries = getLocalItem<Enquiry[]>(STORAGE_KEYS.ENQUIRIES, initialEnquiries);
+  setLocalItem(STORAGE_KEYS.ENQUIRIES, enquiries.filter(entry => entry.id !== target.id));
+  void addAuditLog('DELETE_ENQUIRY', `Removed enquiry record #${target.id}`, target.brandId);
 }
 
 // ----------------------------------------------------
@@ -3804,17 +3869,30 @@ export async function provisionAdminAccount(data: {
 // REAL-TIME BROADBAND PLANS REACTIVITY
 // ----------------------------------------------------
 export function subscribeToBroadbandPlans(
-  callback: (plans: BroadbandPlan[]) => void,
-  options?: { providerId?: string; publishedOnly?: boolean; city?: string }
+  callback: (plans: BroadbandPlan[], usingReferencePlans?: boolean) => void,
+  options?: { providerId?: string; publishedOnly?: boolean; city?: string; includeReferencePlansOnError?: boolean }
 ): () => void {
   let unsubFirestore: (() => void) | null = null;
+  let useReferencePlans = false;
 
-  const emitCached = () => {
+  const emitCached = (useAdminCache = false) => {
     try {
-      let plans = getCachedBroadbandPlans(options?.providerId);
-      if (options?.publishedOnly) {
-        plans = plans.filter(p => p.published);
+      let plans = options?.publishedOnly && !useAdminCache
+        ? getCachedPublishedBroadbandPlans(options.providerId)
+        : getCachedBroadbandPlans(options?.providerId);
+      if (options?.publishedOnly && useAdminCache) {
+        plans = plans.filter(plan => plan.published === true);
+        setLocalItem(PUBLISHED_BROADBAND_CACHE, plans, false);
       }
+      const cachedProviders = new Set(plans.map(plan => plan.providerId));
+      const referencePlans = useReferencePlans && options?.publishedOnly && options.includeReferencePlansOnError
+        ? initialBroadbandPlans.filter(plan =>
+            plan.published === true &&
+            !cachedProviders.has(plan.providerId) &&
+            (!options.providerId || plan.providerId === options.providerId)
+          )
+        : [];
+      plans = [...plans, ...referencePlans.map(alignPlanSpeedWithDetails)];
       if (options?.city) {
         const cityQuery = options.city.toLowerCase();
         plans = plans.filter(p =>
@@ -3824,7 +3902,7 @@ export function subscribeToBroadbandPlans(
           (p.cities && p.cities.some((c: string) => c.toLowerCase().includes(cityQuery)))
         );
       }
-      callback(plans);
+      callback(plans, referencePlans.length > 0);
     } catch (e) {
       console.warn('Error reading cached broadband plans in subscriber:', e);
     }
@@ -3846,7 +3924,8 @@ export function subscribeToBroadbandPlans(
         ? query(collection(db, 'broadbandPlans'), ...constraints)
         : collection(db, 'broadbandPlans');
 
-      unsubFirestore = onSnapshot(q, (snapshot) => {
+      unsubFirestore = onSnapshot(q, { includeMetadataChanges: true }, (snapshot) => {
+        if (snapshot.metadata.fromCache && snapshot.empty) return;
         let results = snapshot.docs.map(d => alignPlanSpeedWithDetails(d.data() as BroadbandPlan));
         if (options?.city) {
           const cityQuery = options.city.toLowerCase();
@@ -3863,25 +3942,29 @@ export function subscribeToBroadbandPlans(
           }
           return (a.speedNumeric ?? 0) - (b.speedNumeric ?? 0);
         });
-        if (!options?.city && !options?.providerId) {
-          setLocalItem(STORAGE_KEYS.BROADBAND_PLANS, results, false);
+        if (!snapshot.metadata.fromCache && !options?.city && !options?.providerId) {
+          const cacheKey = options?.publishedOnly ? PUBLISHED_BROADBAND_CACHE : STORAGE_KEYS.BROADBAND_PLANS;
+          setLocalItem(cacheKey, results, false);
         }
         callback(results);
       }, (err) => {
         console.warn('Firestore onSnapshot error, falling back to local updates:', err);
+        useReferencePlans = true;
         emitCached();
       });
     } catch (e) {
       console.warn('Could not attach Firestore onSnapshot for broadbandPlans:', e);
+      useReferencePlans = true;
       emitCached();
     }
   } else {
+    useReferencePlans = true;
     emitCached();
   }
 
   const handleUpdate = (e: any) => {
     if (e.detail?.key === STORAGE_KEYS.BROADBAND_PLANS) {
-      emitCached();
+      emitCached(!options?.providerId && !options?.city);
     }
   };
 

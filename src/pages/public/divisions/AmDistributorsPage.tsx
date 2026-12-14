@@ -22,7 +22,6 @@ import {
 import { Button } from '../../../components/common/Button';
 import { TypewriterHeading } from '../../../components/common/TypewriterHeading';
 import { BlurZoomReveal } from '../../../components/common/BlurZoomReveal';
-import { OurTeamSection } from '../../../components/common/OurTeamSection';
 import { ProjectGallerySection } from '../../../components/common/ProjectGallerySection';
 import { AreasCoveredSection } from '../../../components/common/AreasCoveredSection';
 import { subscribeToBanners, getBanners, getProducts, getCachedProducts, getCachedBanners } from '../../../firebase/services';
@@ -419,14 +418,7 @@ export const AmDistributorsPage: React.FC = () => {
           </div>
         );
       case 'sec-am-team':
-        return (
-          <div key="sec-am-team" id="sec-am-team">
-            {/* OUR TEAM - A.M. DISTRIBUTORS CHIPLUN (DIRECTLY AFTER HERO) */}
-      {heroBanner?.showTeam !== false && (
-        <OurTeamSection division="am-distributors" theme="light" />
-      )}
-          </div>
-        );
+        return null;
       case 'sec-am-projects':
         return (
           <div key="sec-am-projects" id="sec-am-projects">

@@ -43,10 +43,9 @@ export const DEFAULT_OUR_BRANDS_CARDS = [
 export const DEFAULT_PARENT_SECTIONS = [
   { id: 'sec-hero', name: 'Hero Section Headline & Slides', order: 1, visible: true },
   { id: 'sec-brands', name: 'Our Brands / Operating Divisions (P3)', order: 2, visible: true },
-  { id: 'sec-team', name: 'Leadership & Technical Team', order: 3, visible: true },
+  { id: 'sec-infrastructure', name: 'What We Offer', order: 3, visible: true },
   { id: 'sec-search', name: 'Service Area Coverage Search', order: 4, visible: true },
   { id: 'sec-projects', name: 'Project Gallery & Deployments', order: 5, visible: true },
-  { id: 'sec-infrastructure', name: 'Integrated Technology Infrastructure (3 Pillars)', order: 6, visible: true },
   { id: 'sec-cctv', name: 'CCTV Surveillance Showcase (P8)', order: 7, visible: true },
   { id: 'sec-fiber', name: 'Fiber Internet & Connectivity Showcase (P9)', order: 8, visible: true },
   { id: 'sec-networking', name: 'Enterprise IT Networking Showcase (P10)', order: 9, visible: true },
@@ -57,15 +56,36 @@ export const DEFAULT_PARENT_SECTIONS = [
   { id: 'sec-faq', name: 'Frequently Asked Questions', order: 14, visible: true }
 ];
 
+export function getParentSections(saved?: SiteBanner['sectionsOrder'] | null) {
+  if (!saved?.length) return DEFAULT_PARENT_SECTIONS;
+
+  const savedIds = new Set(saved.map(section => section.id));
+  const sections = [
+    ...saved.filter(section => section.id !== 'sec-team'),
+    ...DEFAULT_PARENT_SECTIONS.filter(section => !savedIds.has(section.id)),
+  ].sort((a, b) => a.order - b.order);
+
+  const offerIndex = sections.findIndex(section => section.id === 'sec-infrastructure');
+  const offer = sections[offerIndex];
+  if (offer.name === 'What We Offer' && savedIds.has(offer.id)) return sections;
+
+  // Move the legacy section once and retain any later ordering saved by the admin.
+  sections.splice(offerIndex, 1);
+  const brandIndex = sections.findIndex(section => section.id === 'sec-brands');
+  sections.splice(brandIndex + 1, 0, { ...offer, name: 'What We Offer' });
+  return sections.map((section, index) => ({ ...section, order: index + 1 }));
+}
+
 export const DEFAULT_INNOVATIONS_SECTIONS = [
   { id: 'sec-inno-hero', name: 'Division Hero & Turnkey Badges (N2)', order: 1, visible: true },
   { id: 'sec-inno-sla', name: 'Engineering SLA Metrics Bar', order: 2, visible: true },
   { id: 'sec-inno-team', name: 'Nexalus Innovations Technical Team', order: 3, visible: true },
   { id: 'sec-inno-projects', name: 'Featured Commercial Deployments', order: 4, visible: true },
-  { id: 'sec-inno-cctv', name: 'CP-PLUS 4K AI CCTV Surveillance Solutions (N3)', order: 5, visible: true },
-  { id: 'sec-inno-fiber', name: 'One Broadband Optical Fiber Connectivity (N4)', order: 6, visible: true },
-  { id: 'sec-inno-networking', name: 'ITTI Enterprise IT Networking & Server Fabrics (N5)', order: 7, visible: true },
-  { id: 'sec-inno-contact', name: 'Technical Operations & Site Survey Desk (N11)', order: 8, visible: true }
+  { id: 'sec-inno-category-showcase', name: 'Products by Category Showcase (1 Per Category)', order: 5, visible: true },
+  { id: 'sec-inno-cctv', name: 'CP-PLUS 4K AI CCTV Surveillance Solutions (N3)', order: 6, visible: false },
+  { id: 'sec-inno-fiber', name: 'One Broadband Optical Fiber Connectivity (N4)', order: 7, visible: false },
+  { id: 'sec-inno-networking', name: 'ITTI Enterprise IT Networking & Server Fabrics (N5)', order: 8, visible: false },
+  { id: 'sec-inno-contact', name: 'Technical Operations & Site Survey Desk (N11)', order: 9, visible: true }
 ];
 
 export const DEFAULT_AM_SECTIONS = [

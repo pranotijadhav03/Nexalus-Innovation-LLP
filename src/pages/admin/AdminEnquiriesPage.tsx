@@ -1,14 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { useOutletContext, Link, useSearchParams } from 'react-router-dom';
+import { useOutletContext, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import {
-  getEnquiries,
+  subscribeToEnquiries,
   createManualEnquiry,
   updateEnquiryStatus,
   deleteEnquiry,
   getUsers,
-  getCachedEnquiries,
   getCachedUsers
 } from '../../firebase/services';
 import { Enquiry, EnquiryStatus, AdminUser, BrandId } from '../../types';
@@ -22,7 +21,6 @@ import {
   Plus,
   Zap,
   Search,
-  Filter,
   Trash2,
   Eye,
   CheckCircle2,
@@ -34,9 +32,20 @@ import {
   UserCheck
 } from 'lucide-react';
 
+function enquiryWebsite(enquiry: Enquiry) {
+  if (enquiry.websiteId === 'corporate' || enquiry.websiteId === 'nexalus-innovations' || enquiry.websiteId === 'am-distributors') {
+    return enquiry.websiteId;
+  }
+  if (enquiry.brandId === 'am-distributors') return 'am-distributors';
+  if (['nexalus-innovations', 'cp-plus', 'one-broadband', 'itti-networking'].includes(enquiry.brandId)) {
+    return 'nexalus-innovations';
+  }
+  return 'corporate';
+}
+
 export const AdminEnquiriesPage: React.FC = () => {
-  const { isSuperAdmin, isInnovationsAdmin, isAmAdmin, brandScope, canManageBrand } = useAuth();
-  const outletCtx = useOutletContext<{ activeBrandFilter?: BrandId | 'all'; activeConsole?: string }>();
+  const { isInnovationsAdmin, isAmAdmin, canManageBrand } = useAuth();
+  const outletCtx = useOutletContext<{ activeConsole?: string }>();
   const [searchParams] = useSearchParams();
   const { success, error } = useToast();
 
@@ -47,27 +56,32 @@ export const AdminEnquiriesPage: React.FC = () => {
     ? 'nexalus-innovations'
     : 'master';
 
-  const [enquiries, setEnquiries] = useState<Enquiry[]>(() => getCachedEnquiries('all'));
+  const [allEnquiriesRaw, setAllEnquiriesRaw] = useState<Enquiry[]>([]);
   const [users, setUsers] = useState<AdminUser[]>(() => getCachedUsers());
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState<'all' | 'order' | 'enquiry'>('all');
-  const [brandFilter, setBrandFilter] = useState<string>(() => {
-    if (effectiveConsole === 'am-distributors') return 'am-distributors';
-    if (effectiveConsole === 'nexalus-innovations') return 'nexalus-innovations';
-    return 'corporate';
-  });
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
-    if (effectiveConsole === 'am-distributors') {
-      setBrandFilter('am-distributors');
-    } else if (effectiveConsole === 'nexalus-innovations') {
-      setBrandFilter('nexalus-innovations');
-    } else {
-      setBrandFilter('corporate');
-    }
-  }, [outletCtx?.activeBrandFilter, isSuperAdmin, effectiveConsole]);
+    let active = true;
+    void getUsers().then(list => {
+      if (active) setUsers(list);
+    });
+    const unsubscribe = subscribeToEnquiries(list => {
+      setAllEnquiriesRaw(list);
+      setIsLoading(false);
+    }, err => {
+      console.warn('Unable to listen for enquiries:', err);
+      setLoadFailed(true);
+      setIsLoading(false);
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
 
   // Create Manual Enquiry Modal State
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -114,7 +128,6 @@ export const AdminEnquiriesPage: React.FC = () => {
       setNewEmail('');
       setNewProductOrServiceName('');
       setNewMessage('');
-      loadData();
     } catch (err: any) {
       error('Failed to create lead', err.message || 'Error creating lead.');
     } finally {
@@ -131,69 +144,6 @@ export const AdminEnquiriesPage: React.FC = () => {
 
   // Delete State
   const [deleteCandidate, setDeleteCandidate] = useState<Enquiry | null>(null);
-
-  const [allEnquiriesRaw, setAllEnquiriesRaw] = useState<Enquiry[]>(() => getCachedEnquiries('all'));
-
-  const loadData = async () => {
-    setIsLoading(true);
-    try {
-      const [allEnqs, allUsers] = await Promise.all([
-        getEnquiries('all'),
-        getUsers()
-      ]);
-      setAllEnquiriesRaw(allEnqs);
-      setUsers(allUsers);
-
-      // Now filter strictly based on active console & status
-      let filteredEnqs = allEnqs;
-      const scope = effectiveConsole === 'am-distributors'
-        ? 'am-distributors'
-        : effectiveConsole === 'nexalus-innovations'
-        ? 'nexalus-innovations'
-        : 'corporate';
-
-      if (scope === 'corporate') {
-        filteredEnqs = filteredEnqs.filter(e =>
-          (e.websiteId === 'corporate' || (e.brandId as any) === 'general' || (e.brandId as any) === 'nexalus' || !e.brandId) &&
-          e.websiteId !== 'am-distributors' &&
-          e.brandId !== 'am-distributors' &&
-          e.websiteId !== 'nexalus-innovations' &&
-          e.brandId !== 'nexalus-innovations' &&
-          e.brandId !== 'cp-plus' &&
-          e.brandId !== 'one-broadband' &&
-          e.brandId !== 'itti-networking'
-        );
-      } else if (scope === 'nexalus-innovations') {
-        filteredEnqs = filteredEnqs.filter(e =>
-          e.websiteId === 'nexalus-innovations' ||
-          e.brandId === 'nexalus-innovations' ||
-          e.brandId === 'cp-plus' ||
-          e.brandId === 'one-broadband' ||
-          e.brandId === 'itti-networking'
-        );
-      } else if (scope === 'am-distributors') {
-        filteredEnqs = filteredEnqs.filter(e => e.websiteId === 'am-distributors' || e.brandId === 'am-distributors');
-      }
-
-      if (statusFilter && statusFilter !== 'all') {
-        filteredEnqs = filteredEnqs.filter(e => e.status === statusFilter);
-      }
-
-      setEnquiries(filteredEnqs);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadData();
-
-    const handleUpdate = () => {
-      loadData();
-    };
-    window.addEventListener('nexalus_data_update', handleUpdate);
-    return () => window.removeEventListener('nexalus_data_update', handleUpdate);
-  }, [brandFilter, statusFilter]);
 
   const openDetailModal = (enq: Enquiry) => {
     if (!canManageBrand(enq.brandId)) {
@@ -213,16 +163,13 @@ export const AdminEnquiriesPage: React.FC = () => {
     setIsUpdating(true);
     try {
       const updated = await updateEnquiryStatus(
-        selectedEnquiry.id,
+        selectedEnquiry,
         editStatus,
         internalNotes,
         assignedTo
       );
-      if (updated) {
-        setSelectedEnquiry(updated);
-        success('Enquiry Updated', `Status changed to ${editStatus.replace('_', ' ').toUpperCase()}`);
-        loadData();
-      }
+      setSelectedEnquiry(updated);
+      success('Enquiry Updated', `Status changed to ${editStatus.replace('_', ' ').toUpperCase()}`);
     } catch (err: any) {
       error('Update Failed', err.message);
     } finally {
@@ -233,82 +180,25 @@ export const AdminEnquiriesPage: React.FC = () => {
   const handleDelete = async () => {
     if (!deleteCandidate) return;
     try {
-      await deleteEnquiry(deleteCandidate.id);
+      await deleteEnquiry(deleteCandidate);
       success('Enquiry Removed', `Record #${deleteCandidate.id} was deleted.`);
       setDeleteCandidate(null);
       if (selectedEnquiry?.id === deleteCandidate.id) setSelectedEnquiry(null);
-      loadData();
     } catch (err: any) {
       error('Delete Failed', err.message);
     }
   };
 
-  // Counts for each website
-  const corporateCount = allEnquiriesRaw.filter(e =>
-    e.websiteId === 'corporate' ||
-    e.brandId === 'general' ||
-    e.brandId === 'nexalus' ||
-    e.brandId === 'one-broadband'
-  ).length;
-
-  const innovationsCount = allEnquiriesRaw.filter(e =>
-    e.websiteId === 'nexalus-innovations' ||
-    e.brandId === 'nexalus-innovations' ||
-    e.brandId === 'cp-plus'
-  ).length;
-
-  const amCount = allEnquiriesRaw.filter(e =>
-    e.websiteId === 'am-distributors' ||
-    e.brandId === 'am-distributors'
-  ).length;
-
-  const orderCount = allEnquiriesRaw.filter(e => e.enquiryType === 'order').length;
-
-  const scopedEnquiries = React.useMemo(() => {
-    if (effectiveConsole === 'am-distributors') {
-      return enquiries.filter(e => e.websiteId === 'am-distributors' || e.brandId === 'am-distributors');
-    }
-    if (effectiveConsole === 'nexalus-innovations') {
-      return enquiries.filter(e =>
-        e.websiteId === 'nexalus-innovations' ||
-        e.brandId === 'nexalus-innovations' ||
-        e.brandId === 'cp-plus'
-      );
-    }
-    if (brandFilter === 'corporate') {
-      return enquiries.filter(e =>
-        e.websiteId === 'corporate' ||
-        e.brandId === 'general' ||
-        e.brandId === 'nexalus' ||
-        e.brandId === 'one-broadband'
-      );
-    }
-    if (brandFilter === 'nexalus-innovations') {
-      return enquiries.filter(e =>
-        e.websiteId === 'nexalus-innovations' ||
-        e.brandId === 'nexalus-innovations' ||
-        e.brandId === 'cp-plus'
-      );
-    }
-    if (brandFilter === 'am-distributors') {
-      return enquiries.filter(e => e.websiteId === 'am-distributors' || e.brandId === 'am-distributors');
-    }
-    return enquiries;
-  }, [enquiries, effectiveConsole, brandFilter]);
-
+  const website = effectiveConsole === 'master' ? 'corporate' : effectiveConsole;
+  const scopedEnquiries = allEnquiriesRaw.filter(enquiry => enquiryWebsite(enquiry) === website);
+  const orderCount = scopedEnquiries.filter(e => e.enquiryType === 'order').length;
+  const query = search.trim().toLowerCase();
   const filtered = scopedEnquiries.filter(e => {
+    if (statusFilter !== 'all' && e.status !== statusFilter) return false;
     if (typeFilter === 'order' && e.enquiryType !== 'order') return false;
     if (typeFilter === 'enquiry' && e.enquiryType === 'order') return false;
-    const query = search.toLowerCase();
-    return (
-      e.id.toLowerCase().includes(query) ||
-      e.customerName.toLowerCase().includes(query) ||
-      e.phone.toLowerCase().includes(query) ||
-      e.email.toLowerCase().includes(query) ||
-      (e.sourcePage && e.sourcePage.toLowerCase().includes(query)) ||
-      (e.productOrServiceName && e.productOrServiceName.toLowerCase().includes(query)) ||
-      (e.location && e.location.toLowerCase().includes(query))
-    );
+    return [e.id, e.customerName, e.phone, e.email, e.websiteName, e.sourcePage, e.productOrServiceName, e.location, e.pincode]
+      .some(value => String(value ?? '').toLowerCase().includes(query));
   });
 
   return (
@@ -330,7 +220,7 @@ export const AdminEnquiriesPage: React.FC = () => {
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-teal-800">Chiplun Depot Inquiries</span>
               <span className="text-xs font-black px-2 py-0.5 rounded-full bg-teal-600 text-white">
-                {amCount}
+                {scopedEnquiries.length}
               </span>
             </div>
             <div className="mt-3">
@@ -343,7 +233,7 @@ export const AdminEnquiriesPage: React.FC = () => {
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-amber-800">Pending / New Requests</span>
               <span className="text-xs font-black px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 font-bold">
-                {allEnquiriesRaw.filter(e => (e.websiteId === 'am-distributors' || e.brandId === 'am-distributors') && e.status === 'new').length}
+                {scopedEnquiries.filter(e => e.status === 'new').length}
               </span>
             </div>
             <div className="mt-3">
@@ -356,7 +246,7 @@ export const AdminEnquiriesPage: React.FC = () => {
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-emerald-800">In Progress &amp; Fulfilled</span>
               <span className="text-xs font-black px-2 py-0.5 rounded-full bg-emerald-600 text-white">
-                {allEnquiriesRaw.filter(e => (e.websiteId === 'am-distributors' || e.brandId === 'am-distributors') && (e.status === 'in_progress' || e.status === 'converted' || e.status === 'closed')).length}
+                {scopedEnquiries.filter(e => ['in_progress', 'converted', 'closed'].includes(e.status)).length}
               </span>
             </div>
             <div className="mt-3">
@@ -371,7 +261,7 @@ export const AdminEnquiriesPage: React.FC = () => {
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-indigo-800">Tech &amp; Security Inquiries</span>
               <span className="text-xs font-black px-2 py-0.5 rounded-full bg-indigo-600 text-white">
-                {innovationsCount}
+                {scopedEnquiries.length}
               </span>
             </div>
             <div className="mt-3">
@@ -384,7 +274,7 @@ export const AdminEnquiriesPage: React.FC = () => {
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-amber-800">New Site Requests</span>
               <span className="text-xs font-black px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 font-bold">
-                {allEnquiriesRaw.filter(e => (e.websiteId === 'nexalus-innovations' || e.brandId === 'nexalus-innovations') && e.status === 'new').length}
+                {scopedEnquiries.filter(e => e.status === 'new').length}
               </span>
             </div>
             <div className="mt-3">
@@ -397,7 +287,7 @@ export const AdminEnquiriesPage: React.FC = () => {
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-blue-800">Active AMC &amp; Circuits</span>
               <span className="text-xs font-black px-2 py-0.5 rounded-full bg-blue-600 text-white">
-                {allEnquiriesRaw.filter(e => (e.websiteId === 'nexalus-innovations' || e.brandId === 'nexalus-innovations') && e.status === 'in_progress').length}
+                {scopedEnquiries.filter(e => e.status === 'in_progress').length}
               </span>
             </div>
             <div className="mt-3">
@@ -445,6 +335,12 @@ export const AdminEnquiriesPage: React.FC = () => {
         </div>
       </div>
 
+      {loadFailed && (
+        <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          Enquiries could not be loaded. Refresh the page to try again.
+        </p>
+      )}
+
       {/* Leads Table */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
@@ -464,19 +360,20 @@ export const AdminEnquiriesPage: React.FC = () => {
               {filtered.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-slate-400">
-                    No inquiries found matching this website or status filter.
+                    {isLoading ? 'Loading enquiries…' : loadFailed ? 'Enquiries unavailable.' : 'No enquiries match these filters.'}
                   </td>
                 </tr>
               ) : (
                 filtered.map(enq => {
-                  const isAmDist = enq.websiteId === 'am-distributors' || enq.brandId === 'am-distributors';
-                  const isNexTech = enq.websiteId === 'nexalus-innovations' || enq.brandId === 'nexalus-innovations' || enq.brandId === 'cp-plus' || enq.brandId === 'one-broadband' || enq.brandId === 'itti-networking';
+                  const origin = enquiryWebsite(enq);
+                  const isAmDist = origin === 'am-distributors';
+                  const isNexTech = origin === 'nexalus-innovations';
 
-                  const websiteDisplay = isAmDist
+                  const websiteDisplay = enq.websiteName || (isAmDist
                     ? 'A.M. Distributors Chiplun'
                     : isNexTech
                     ? 'Nexalus Innovations'
-                    : 'Nexalus Innovations LLP';
+                    : 'Nexalus Innovations LLP');
 
                   return (
                     <tr key={enq.id} className="hover:bg-slate-50/70 transition-colors">
@@ -663,7 +560,7 @@ export const AdminEnquiriesPage: React.FC = () => {
               </div>
               <div>
                 <span className="font-bold text-slate-400 uppercase text-[10px] block">Email Address</span>
-                <span className="font-semibold text-slate-800">{selectedEnquiry.email}</span>
+                <span className="font-semibold text-slate-800">{selectedEnquiry.email || '—'}</span>
               </div>
               <div>
                 <span className="font-bold text-slate-400 uppercase text-[10px] block">Premises Location / PIN</span>

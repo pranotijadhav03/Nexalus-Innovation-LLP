@@ -6,17 +6,21 @@ import { submitEnquiry } from '../../firebase/services';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { Send, CheckCircle2 } from 'lucide-react';
-import { BrandId } from '../../types';
+import { BrandId, ServiceEnquiryField } from '../../types';
 
 interface QuoteModalProps {
   isOpen: boolean;
   onClose: () => void;
-  brandId?: BrandId | 'general';
+  brandId?: BrandId | 'general' | 'nexalus';
   websiteId?: 'corporate' | 'nexalus-innovations' | 'am-distributors' | string;
   websiteName?: string;
   sourcePage?: string;
   itemName?: string;
   itemType?: 'product' | 'service' | 'plan' | 'quote' | 'general';
+  customTitle?: string;
+  customSubtitle?: string;
+  customPlaceholder?: string;
+  customFields?: ServiceEnquiryField[];
 }
 
 export const QuoteModal: React.FC<QuoteModalProps> = ({
@@ -27,7 +31,11 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
   websiteName,
   sourcePage,
   itemName,
-  itemType = 'quote'
+  itemType = 'quote',
+  customTitle,
+  customSubtitle,
+  customPlaceholder,
+  customFields
 }) => {
   const { currentUser } = useAuth();
   const [name, setName] = useState('');
@@ -35,6 +43,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
   const [email, setEmail] = useState('');
   const [location, setLocation] = useState('');
   const [message, setMessage] = useState('');
+  const [customValues, setCustomValues] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const { success, error } = useToast();
@@ -66,6 +75,15 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
       return;
     }
 
+    if (customFields && customFields.length > 0) {
+      for (const field of customFields) {
+        if (field.required && !String(customValues[field.id] || '').trim()) {
+          error('Incomplete Form', `Please fill in "${field.label}".`);
+          return;
+        }
+      }
+    }
+
     setIsSubmitting(true);
     try {
       const effectiveBrandId = brandId && brandId !== 'general' ? brandId : 'general';
@@ -89,6 +107,21 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
 
       const effectiveSource = sourcePage || (itemName ? `Quote Modal (${itemName})` : 'Quick Quote Modal');
 
+      const customSummary = (customFields || [])
+        .map(f => {
+          const val = String(customValues[f.id] || '').trim();
+          return val ? `${f.label}: ${val}` : '';
+        })
+        .filter(Boolean)
+        .join(' | ');
+
+      const combinedMessage = [
+        customSummary,
+        message ? message : (itemName ? `Requesting official pricing and quotation for ${itemName}.` : 'Requesting official pricing and proposal.')
+      ]
+        .filter(Boolean)
+        .join('\n');
+
       await submitEnquiry({
         customerName: name,
         phone,
@@ -100,8 +133,9 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
         enquiryType: itemType,
         productOrServiceName: itemName || 'General Solution Quotation',
         location: location || 'Not specified',
-        message: message ? message : (itemName ? `Requesting official pricing and quotation for ${itemName}.` : 'Requesting official pricing and proposal.')
+        message: combinedMessage
       });
+      setCustomValues({});
 
       setIsSuccess(true);
       success('Quotation Request Sent', 'Our technical sales team will contact you with an official proposal.');
@@ -127,8 +161,8 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={itemName ? `Get a Quote — ${itemName}` : 'Request a Corporate Quotation'}
-      subtitle="Nexalus Innovations LLP delivers custom enterprise solutions, commercial deployments, and residential packages."
+      title={customTitle || (itemName ? `Get a Quote — ${itemName}` : 'Request a Corporate Quotation')}
+      subtitle={customSubtitle || 'Nexalus Innovations LLP delivers custom enterprise solutions, commercial deployments, and residential packages.'}
       maxWidth="lg"
     >
       {isSuccess ? (
@@ -204,9 +238,62 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
             />
           </div>
 
+          {customFields && customFields.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {customFields.map(field => {
+                const val = customValues[field.id] || '';
+                if (field.type === 'textarea') {
+                  return (
+                    <div key={field.id} className="sm:col-span-2">
+                      <TextArea
+                        label={field.label}
+                        placeholder={field.placeholder || `Enter ${field.label.toLowerCase()}...`}
+                        rows={2}
+                        value={val}
+                        required={field.required}
+                        onChange={e => setCustomValues(prev => ({ ...prev, [field.id]: e.target.value }))}
+                      />
+                    </div>
+                  );
+                }
+                if (field.type === 'select') {
+                  return (
+                    <div key={field.id}>
+                      <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
+                        {field.label} {field.required && <span className="text-rose-500">*</span>}
+                      </label>
+                      <select
+                        value={val}
+                        required={field.required}
+                        onChange={e => setCustomValues(prev => ({ ...prev, [field.id]: e.target.value }))}
+                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600"
+                      >
+                        <option value="">{field.placeholder || `Select ${field.label}`}</option>
+                        {(field.options || []).map(opt => (
+                          <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                      </select>
+                    </div>
+                  );
+                }
+                return (
+                  <Input
+                    key={field.id}
+                    label={field.label}
+                    type={field.type === 'number' ? 'number' : field.type === 'tel' ? 'tel' : 'text'}
+                    placeholder={field.placeholder || `Enter ${field.label.toLowerCase()}...`}
+                    value={val}
+                    required={field.required}
+                    onChange={e => setCustomValues(prev => ({ ...prev, [field.id]: e.target.value }))}
+                  />
+                );
+              })}
+            </div>
+          )}
+
           <TextArea
             label="Specific Requirements / Camera Counts / Speeds"
-            placeholder="Tell us about the scope of your property, number of cameras or internet speed required..."
+            placeholder={customPlaceholder || 'Tell us about the scope of your property, number of cameras or internet speed required...'}
             rows={3}
             value={message}
             onChange={e => setMessage(e.target.value)}
@@ -220,7 +307,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
               isLoading={isSubmitting}
               icon={<Send className="w-4 h-4" />}
             >
-              Submit Quotation Request
+              Submit Enquiry
             </Button>
           </div>
         </form>

@@ -11,15 +11,12 @@ import {
   ChevronRight,
   Building2,
   Sparkles,
-  Warehouse,
   Check,
   Layers,
   Cpu,
   CheckCircle2,
   Activity,
   Wrench,
-  Store,
-  Home,
   Truck,
   Zap,
   Clock,
@@ -32,7 +29,6 @@ import {
   MapPin
 } from 'lucide-react';
 import { Button } from '../../components/common/Button';
-import { OurTeamSection } from '../../components/common/OurTeamSection';
 import { ProjectGallerySection } from '../../components/common/ProjectGallerySection';
 import { AreasCoveredSection } from '../../components/common/AreasCoveredSection';
 import { BlurZoomReveal } from '../../components/common/BlurZoomReveal';
@@ -40,6 +36,8 @@ import { QuoteModal } from '../../components/common/QuoteModal';
 import { ServiceCard } from '../../components/brand/ServiceCard';
 import { CustomSectionsRenderer } from '../../components/common/CustomSectionsRenderer';
 import { TypewriterHeading } from '../../components/common/TypewriterHeading';
+import { ServiceEnvironmentsSection } from '../../components/common/ServiceEnvironmentsSection';
+import { WhatWeOfferSection } from '../../components/common/WhatWeOfferSection';
 import { Service, BroadbandPlan, InternetPlan, SiteBanner, CartPlanItem, Product, ProductCategory, FAQ } from '../../types';
 import {
   subscribeToBroadbandPlans,
@@ -49,7 +47,7 @@ import {
   addToPlanCart,
   getPlanCart,
   clearPlanCart,
-  getCachedBroadbandPlans,
+  getCachedPublishedBroadbandPlans,
   getCachedInternetPlans,
   getCachedBanners,
   getCachedFaqs,
@@ -59,7 +57,7 @@ import {
   getCachedCategories,
   subscribeToCategories
 } from '../../firebase/services';
-import { initialBanners, DEFAULT_NEXALUS_SLIDES, DEFAULT_PARENT_SECTIONS } from '../../data/initialData';
+import { initialBanners, DEFAULT_NEXALUS_SLIDES, getParentSections } from '../../data/initialData';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
 
@@ -129,11 +127,12 @@ const NEXALUS_CORE_SERVICES: Service[] = [
 
 export const HomePage: React.FC = () => {
   const [isQuoteModalOpen, setIsQuoteModalOpen] = useState(false);
-  const [activePlace, setActivePlace] = useState<'offices' | 'residential' | 'retail' | 'factories'>('offices');
 
   // Broadband Plans Section State
   const [homeProviderTab, setHomeProviderTab] = useState<'airtel' | 'bsnl' | 'railwire' | 'one-broadband'>('airtel');
-  const [homeBroadbandPlans, setHomeBroadbandPlans] = useState<BroadbandPlan[]>(() => getCachedBroadbandPlans());
+  const [homeBroadbandPlans, setHomeBroadbandPlans] = useState<BroadbandPlan[]>(() =>
+    getCachedPublishedBroadbandPlans()
+  );
   const [homeOnePlans, setHomeOnePlans] = useState<InternetPlan[]>(() => getCachedInternetPlans());
   const [planQuoteItem, setPlanQuoteItem] = useState<{
     providerName: string;
@@ -143,7 +142,7 @@ export const HomePage: React.FC = () => {
   } | null>(null);
   const [isPlanQuoteOpen, setIsPlanQuoteOpen] = useState(false);
   const { success, info } = useToast();
-  const { isCustomer } = useAuth();
+  const { isAuthenticated } = useAuth();
 
   // Cart State
   const [cartItems, setCartItems] = useState<CartPlanItem[]>(() => getPlanCart());
@@ -213,7 +212,7 @@ export const HomePage: React.FC = () => {
     billingPeriod?: string;
     brandId?: any;
   }) => {
-    if (!isCustomer) {
+    if (!isAuthenticated) {
       try {
         sessionStorage.setItem('nexalus_pending_order_plan', JSON.stringify(plan));
       } catch {}
@@ -286,7 +285,6 @@ export const HomePage: React.FC = () => {
         if (freshCats && freshCats.length > 0) setParentCategories(freshCats);
       }
       if (key.includes('plans')) {
-        setHomeBroadbandPlans(getCachedBroadbandPlans());
         setHomeOnePlans(getCachedInternetPlans());
       }
       if (key === 'nexalus_site_banners' || key.includes('banners')) {
@@ -318,14 +316,7 @@ export const HomePage: React.FC = () => {
     return heroBanner?.slides && heroBanner.slides.length > 0 ? heroBanner.slides : [];
   }, [heroBanner?.slides]);
 
-  const parentSections = React.useMemo(() => {
-    const list = (heroBanner?.sectionsOrder && heroBanner.sectionsOrder.length > 0)
-      ? heroBanner.sectionsOrder
-      : DEFAULT_PARENT_SECTIONS;
-    const savedIds = new Set(list.map(s => s.id));
-    const missing = DEFAULT_PARENT_SECTIONS.filter(d => !savedIds.has(d.id));
-    return [...list, ...missing].sort((a, b) => a.order - b.order);
-  }, [heroBanner?.sectionsOrder]);
+  const parentSections = React.useMemo(() => getParentSections(heroBanner?.sectionsOrder), [heroBanner?.sectionsOrder]);
 
   const [heroSlideIdx, setHeroSlideIdx] = useState(0);
 
@@ -715,12 +706,6 @@ export const HomePage: React.FC = () => {
 
           </React.Fragment>
         );
-      case 'sec-team':case 'sec-team':
-        return (
-          <React.Fragment key="sec-team">
-            <OurTeamSection division="corporate" theme="dark" />
-          </React.Fragment>
-        );
       case 'sec-search':
         return (
           <React.Fragment key="sec-search">
@@ -755,253 +740,10 @@ export const HomePage: React.FC = () => {
           </React.Fragment>
         );
       case 'sec-infrastructure':
-        return (
-          <React.Fragment key="sec-infrastructure">
-            {/* =========================================================================
-          SECTION 3: INTEGRATED TECHNOLOGY INFRASTRUCTURE (3 PILLARS - RICH CORPORATE BLUE THEME)
-          ========================================================================= */}
-      <section className="w-full bg-gradient-to-b from-[#0a1628] via-[#0f2444] to-[#0a1628] text-white py-16 sm:py-24 border-b border-blue-900/40 overflow-hidden">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
-          {/* Header */}
-          <BlurZoomReveal direction="up" delay={0} duration={260}>
-            <div className="text-center max-w-3xl mx-auto space-y-3">
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-500/20 text-cyan-300 text-xs font-black uppercase tracking-wider border border-blue-400/30">
-                <Cpu className="w-3.5 h-3.5 text-cyan-400" />
-                <span>INTEGRATED TECHNOLOGY INFRASTRUCTURE</span>
-              </div>
-              <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black text-white tracking-tight">
-                Engineered for Reliability, Speed &amp; Security
-              </h2>
-              <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-2xl mx-auto">
-                Under <strong>Nexalus Innovations LLP</strong>, we deliver enterprise-grade CCTV surveillance, optical fiber leased lines, and office networking with guaranteed uptime and direct manufacturer warranty.
-              </p>
-            </div>
-          </BlurZoomReveal>
-
-          {/* 3 Pillar Cards Side-by-Side (CCTV, Internet, Networking) */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            {/* Card 1: CCTV Surveillance (Enters from Left) */}
-            <BlurZoomReveal
-              direction="left"
-              xOffset={-80}
-              delay={0}
-              duration={280}
-              blur={12}
-              scale={0.92}
-              className="h-full flex flex-col"
-            >
-              <div className="rounded-3xl bg-[#0c1c38]/90 border border-blue-900/50 shadow-xl hover:border-blue-400/60 transition-all duration-300 overflow-hidden flex flex-col justify-between group h-full">
-              <div className="relative h-56 overflow-hidden bg-[#081222]">
-                <img
-                  src="/images/simple-cctv-camera.jpg"
-                  alt="Commercial 4K CCTV Video Surveillance Camera"
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                />
-              </div>
-
-              <div className="p-6 sm:p-7 space-y-4 flex-1 flex flex-col justify-between">
-                <div className="space-y-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-11 h-11 rounded-xl bg-blue-500/10 text-cyan-400 border border-blue-400/20 flex items-center justify-center font-bold shrink-0">
-                      <Shield className="w-6 h-6" />
-                    </div>
-                    <div>
-                      <h3 className="text-xl font-black text-white group-hover:text-cyan-300 transition-colors">
-                        CCTV Surveillance
-                      </h3>
-                      <p className="text-[11px] font-bold text-cyan-400 uppercase tracking-wider">
-                        COMMERCIAL 4K CAMERAS &amp; ANALYTICS
-                      </p>
-                    </div>
-                  </div>
-
-                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                    Commercial 4K network IP cameras with human and vehicle motion detection, full-color night vision, and centralized multi-screen command room integration.
-                  </p>
-
-                  <div className="space-y-2 pt-1 text-xs text-slate-300">
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-cyan-400 shrink-0" />
-                      <span>4K Ultra-HD 8MP Resolution</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-cyan-400 shrink-0" />
-                      <span>24/7 Starlight Color Night Vision</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-cyan-400 shrink-0" />
-                      <span>Live View on Smartphone App</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-cyan-400 shrink-0" />
-                      <span>Clean Concealed Wiring &amp; Conduit</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="pt-4 border-t border-blue-900/50">
-                  <Link to="/products?brand=cp-plus" className="w-full block">
-                    <Button variant="primary" size="md" className="w-full justify-center font-bold bg-blue-600 hover:bg-blue-500 shadow-md shadow-blue-900/40" icon={<ArrowRight className="w-4 h-4" />}>
-                      View CCTV Solutions
-                    </Button>
-                  </Link>
-                </div>
-              </div>
-            </div>
-            </BlurZoomReveal>
-
-            {/* Card 2: Optical Fiber Internet (Enters from Center) */}
-            <BlurZoomReveal
-              direction="center"
-              yOffset={35}
-              delay={120}
-              duration={280}
-              blur={12}
-              scale={0.90}
-              className="h-full flex flex-col"
-            >
-              <div className="rounded-3xl bg-[#0c1c38]/90 border border-blue-900/50 shadow-xl hover:border-teal-400/60 transition-all duration-300 overflow-hidden flex flex-col justify-between group h-full">
-              <div className="relative h-56 overflow-hidden bg-[#081222]">
-                <img
-                  src="/images/fiber-optic-cables.jpg"
-                  alt="High-Speed Optical Fiber Internet Backbone & Patch Terminal"
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                />
-              </div>
-
-              <div className="p-6 sm:p-7 space-y-4 flex-1 flex flex-col justify-between">
-                <div className="space-y-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-11 h-11 rounded-xl bg-teal-500/10 text-teal-400 border border-teal-400/20 flex items-center justify-center font-bold shrink-0">
-                      <Wifi className="w-6 h-6" />
-                    </div>
-                    <div>
-                      <h3 className="text-xl font-black text-white group-hover:text-teal-300 transition-colors">
-                        Optical Fiber Internet
-                      </h3>
-                      <p className="text-[11px] font-bold text-teal-400 uppercase tracking-wider">
-                        GIGABIT BANDWIDTH &amp; FTTH CONNECTIVITY
-                      </p>
-                    </div>
-                  </div>
-
-                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                    Symmetrical gigabit fiber internet with low latency, redundant ring backhaul, and 99.9% uptime SLA for offices, tech parks, and residential societies.
-                  </p>
-
-                  <div className="space-y-2 pt-1 text-xs text-slate-300">
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-teal-400 shrink-0" />
-                      <span>Symmetrical Gigabit Speeds</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-teal-400 shrink-0" />
-                      <span>Dual-Band Wi-Fi 6 Routers</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-teal-400 shrink-0" />
-                      <span>Whole-Premises Mesh Roaming</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-teal-400 shrink-0" />
-                      <span>Quick Local Technician Support</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="pt-4 border-t border-blue-900/50">
-                  <Link to="/products?brand=one-broadband" className="w-full block">
-                    <Button variant="primary" size="md" className="w-full justify-center font-bold bg-teal-600 hover:bg-teal-500 shadow-md shadow-teal-900/40" icon={<ArrowRight className="w-4 h-4" />}>
-                      Explore Fiber Plans
-                    </Button>
-                  </Link>
-                </div>
-              </div>
-            </div>
-            </BlurZoomReveal>
-
-            {/* Card 3: Enterprise IT Networking (Enters from Right) */}
-            <BlurZoomReveal
-              direction="right"
-              xOffset={80}
-              delay={240}
-              duration={280}
-              blur={12}
-              scale={0.92}
-              className="h-full flex flex-col"
-            >
-              <div className="rounded-3xl bg-[#0c1c38]/90 border border-blue-900/50 shadow-xl hover:border-indigo-400/60 transition-all duration-300 overflow-hidden flex flex-col justify-between group h-full">
-              <div className="relative h-56 overflow-hidden bg-[#081222]">
-                <img
-                  src="/images/rackmount-switches-real.jpg"
-                  alt="Enterprise IT Networking & Server Rack Testing Infrastructure"
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                />
-              </div>
-
-              <div className="p-6 sm:p-7 space-y-4 flex-1 flex flex-col justify-between">
-                <div className="space-y-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-11 h-11 rounded-xl bg-indigo-500/10 text-indigo-400 border border-indigo-400/20 flex items-center justify-center font-bold shrink-0">
-                      <Server className="w-6 h-6" />
-                    </div>
-                    <div>
-                      <h3 className="text-xl font-black text-white group-hover:text-indigo-300 transition-colors">
-                        Enterprise IT Networking
-                      </h3>
-                      <p className="text-[11px] font-bold text-indigo-400 uppercase tracking-wider">
-                        MANAGED SWITCHES &amp; STRUCTURED CABLING
-                      </p>
-                    </div>
-                  </div>
-
-                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                    Layer-2/3 managed PoE+ switching fabrics, hardware firewalls, organized server rack integration, and Fluke-certified pure copper Cat6A cabling.
-                  </p>
-
-                  <div className="space-y-2 pt-1 text-xs text-slate-300">
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-indigo-400 shrink-0" />
-                      <span>Layer-2/3 Managed PoE+ Switching</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-indigo-400 shrink-0" />
-                      <span>10G SFP+ Optical Uplinks</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-indigo-400 shrink-0" />
-                      <span>Pure Copper Cat6A Structured Cabling</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-indigo-400 shrink-0" />
-                      <span>Organized 24U/42U Server Cabinets</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="pt-4 border-t border-blue-900/50">
-                  <Link to="/products?brand=itti-networking" className="w-full block">
-                    <Button variant="primary" size="md" className="w-full justify-center font-bold bg-indigo-600 hover:bg-indigo-500 shadow-md shadow-indigo-900/40" icon={<ArrowRight className="w-4 h-4" />}>
-                      Explore Network Setup
-                    </Button>
-                  </Link>
-                </div>
-              </div>
-            </div>
-            </BlurZoomReveal>
-          </div>
-        </div>
-      </section>
-
-      {/* =========================================================================
-          SECTION 4: THREE DEDICATED HARDWARE SHOWCASE SUBSECTIONS
-          1. CCTV Surveillance (White Background)
-          2. Fiber Internet & Connectivity (Light Off-White / Blue Background)
-          3. Enterprise IT Networking (White Background)
-          ========================================================================= */}
-          </React.Fragment>
-        );
+        return <WhatWeOfferSection />;
       case 'sec-cctv':
+        return null;
+      case 'sec-cctv_DISABLED':
         return (
           <React.Fragment key="sec-cctv">
             {/* 4.1: CCTV Surveillance (Subtle Faded Architectural CCTV Background) */}
@@ -1110,6 +852,8 @@ export const HomePage: React.FC = () => {
           </React.Fragment>
         );
       case 'sec-fiber':
+        return null;
+      case 'sec-fiber_DISABLED':
         return (
           <React.Fragment key="sec-fiber">
             {/* 4.2: Fiber Internet & Connectivity (RICH CORPORATE BLUE THEME) */}
@@ -1218,6 +962,8 @@ export const HomePage: React.FC = () => {
           </React.Fragment>
         );
       case 'sec-networking':
+        return null;
+      case 'sec-networking_DISABLED':
         return (
           <React.Fragment key="sec-networking">
             {/* 4.3: Enterprise IT Networking */}
@@ -1560,61 +1306,24 @@ export const HomePage: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="pt-6 mt-6 border-t border-slate-700/60 space-y-2">
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleAddToCart({
-                            planId: plan.id,
-                            providerName: 'One Broadband',
-                            planName: plan.name,
-                            speed: plan.speed,
-                            price: plan.price,
-                            billingPeriod: plan.billingPeriod || 'monthly',
-                            brandId: 'one-broadband'
-                          })
-                        }
-                        className="py-2.5 px-3 rounded-xl border border-teal-500/50 text-teal-300 hover:bg-teal-500/10 font-bold text-xs tracking-wide transition-all flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
-                      >
-                        <ShoppingCart className="w-3.5 h-3.5" />
-                        <span>Add to Cart</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleBuyNow({
-                            planId: plan.id,
-                            providerName: 'One Broadband',
-                            planName: plan.name,
-                            speed: plan.speed,
-                            price: plan.price,
-                            billingPeriod: plan.billingPeriod || 'monthly',
-                            brandId: 'one-broadband'
-                          })
-                        }
-                        className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-teal-500 to-emerald-600 hover:from-teal-600 hover:to-emerald-700 text-white font-bold text-xs tracking-wide transition-all flex items-center justify-center gap-1.5 shadow-md shadow-teal-500/20 cursor-pointer"
-                      >
-                        <Zap className="w-3.5 h-3.5 fill-current" />
-                        <span>Buy Now</span>
-                      </button>
-                    </div>
-
+                  <div className="pt-6 mt-6 border-t border-slate-700/60">
                     <button
                       type="button"
-                      onClick={() => {
-                        setPlanQuoteItem({
+                      onClick={() =>
+                        handleBuyNow({
+                          planId: plan.id,
                           providerName: 'One Broadband',
                           planName: plan.name,
                           speed: plan.speed,
+                          price: plan.price,
+                          billingPeriod: plan.billingPeriod || 'monthly',
                           brandId: 'one-broadband'
-                        });
-                        setIsPlanQuoteOpen(true);
-                      }}
-                      className="w-full text-center text-[11px] font-semibold text-slate-400 hover:text-slate-300 py-1 transition-colors cursor-pointer"
+                        })
+                      }
+                      className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-teal-500 to-emerald-600 hover:from-teal-600 hover:to-emerald-700 text-white font-black text-sm tracking-wide transition-all flex items-center justify-center gap-2 shadow-md shadow-teal-500/20 cursor-pointer"
                     >
-                      Enquire custom feasibility &rarr;
+                      <Zap className="w-4 h-4 fill-current" />
+                      <span>Apply Now</span>
                     </button>
                   </div>
                 </div>
@@ -1624,8 +1333,7 @@ export const HomePage: React.FC = () => {
             ) : (
               // Multi-Provider (Airtel, BSNL, RailWire) Plans Preview
               (() => {
-                const pool = homeBroadbandPlans.length > 0 ? homeBroadbandPlans : getCachedBroadbandPlans();
-                const currentPlans = pool
+                const currentPlans = homeBroadbandPlans
                   .filter(p => p.providerId === homeProviderTab)
                   .slice(0, 3);
 
@@ -1735,61 +1443,24 @@ export const HomePage: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="pt-6 mt-6 border-t border-slate-700/60 space-y-2">
-                        <div className="grid grid-cols-2 gap-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleAddToCart({
-                                planId: plan.id,
-                                providerName: plan.providerId === 'airtel' ? 'Airtel Xstream' : plan.providerId === 'bsnl' ? 'BSNL Bharat Fiber' : 'RailWire',
-                                planName: plan.name,
-                                speed: plan.speed,
-                                price: plan.price,
-                                billingPeriod: plan.billingPeriod || 'monthly',
-                                brandId: 'nexalus-innovations'
-                              })
-                            }
-                            className="py-2.5 px-3 rounded-xl border border-slate-600 text-slate-200 hover:bg-slate-700/50 font-bold text-xs tracking-wide transition-all flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
-                          >
-                            <ShoppingCart className="w-3.5 h-3.5" />
-                            <span>Add to Cart</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleBuyNow({
-                                planId: plan.id,
-                                providerName: plan.providerId === 'airtel' ? 'Airtel Xstream' : plan.providerId === 'bsnl' ? 'BSNL Bharat Fiber' : 'RailWire',
-                                planName: plan.name,
-                                speed: plan.speed,
-                                price: plan.price,
-                                billingPeriod: plan.billingPeriod || 'monthly',
-                                brandId: 'nexalus-innovations'
-                              })
-                            }
-                            className={`py-2.5 px-3 rounded-xl ${providerTheme.btn} text-white font-bold text-xs tracking-wide transition-all flex items-center justify-center gap-1.5 shadow-md cursor-pointer`}
-                          >
-                            <Zap className="w-3.5 h-3.5 fill-current" />
-                            <span>Buy Now</span>
-                          </button>
-                        </div>
-
+                      <div className="pt-6 mt-6 border-t border-slate-700/60">
                         <button
                           type="button"
-                          onClick={() => {
-                            setPlanQuoteItem({
-                              providerName: plan.providerId.toUpperCase(),
+                          onClick={() =>
+                            handleBuyNow({
+                              planId: plan.id,
+                              providerName: plan.providerId === 'airtel' ? 'Airtel Xstream' : plan.providerId === 'bsnl' ? 'BSNL Bharat Fiber' : 'RailWire',
                               planName: plan.name,
                               speed: plan.speed,
+                              price: plan.price,
+                              billingPeriod: plan.billingPeriod || 'monthly',
                               brandId: 'nexalus-innovations'
-                            });
-                            setIsPlanQuoteOpen(true);
-                          }}
-                          className="w-full text-center text-[11px] font-semibold text-slate-400 hover:text-slate-300 py-1 transition-colors cursor-pointer"
+                            })
+                          }
+                          className={`w-full py-3 px-4 rounded-xl ${providerTheme.btn} text-white font-black text-sm tracking-wide transition-all flex items-center justify-center gap-2 shadow-md cursor-pointer`}
                         >
-                          Enquire custom feasibility &rarr;
+                          <Zap className="w-4 h-4 fill-current" />
+                          <span>Apply Now</span>
                         </button>
                       </div>
                     </div>
@@ -1804,497 +1475,102 @@ export const HomePage: React.FC = () => {
           </React.Fragment>
         );
       case 'sec-where-used':
-        return (
-          <React.Fragment key="sec-where-used">
-            {/* =========================================================================
-          SLIDE 6: WHERE OUR SERVICES ARE USED (CLEAN WHITE THEME)
-          ========================================================================= */}
-      <section className="w-full bg-white py-16 sm:py-24 border-b border-slate-200/90">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
-          <BlurZoomReveal direction="up" delay={0}>
-          <div className="text-center max-w-3xl mx-auto space-y-3">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-100 text-blue-800 text-xs font-black uppercase tracking-wider border border-blue-200 shadow-2xs">
-              <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-              <span>Where We Provide Services</span>
-            </div>
-            <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black text-slate-900 tracking-tight">
-              Where Our CCTV, Internet &amp; Network Services Are Used
-            </h2>
-            <p className="text-sm sm:text-base text-slate-600 max-w-2xl mx-auto">
-              Nexalus Innovations LLP installs security cameras, high-speed optical fiber internet, and networking setups across these key places:
-            </p>
-          </div>
-          </BlurZoomReveal>
-
-          {/* 4 Interactive Places Tabs */}
-          <BlurZoomReveal direction="up" delay={80}>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <button
-              type="button"
-              onClick={() => setActivePlace('offices')}
-              className={`p-5 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-3 ${
-                activePlace === 'offices'
-                  ? 'bg-gradient-to-br from-blue-600 to-indigo-600 text-white border-blue-600 shadow-xl shadow-blue-500/25 scale-[1.02]'
-                  : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300 hover:bg-white/80 shadow-xs'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <div
-                  className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold ${
-                    activePlace === 'offices' ? 'bg-white/20 text-white' : 'bg-blue-50 text-blue-600'
-                  }`}
-                >
-                  <Building2 className="w-5 h-5" />
-                </div>
-                <span
-                  className={`text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full ${
-                    activePlace === 'offices' ? 'bg-white/25 text-white' : 'bg-blue-50 text-blue-700'
-                  }`}
-                >
-                  Offices
-                </span>
-              </div>
-              <div>
-                <h4 className="font-black text-sm sm:text-base leading-tight">Offices &amp; Workplaces</h4>
-                <p className={`text-[11px] mt-1 ${activePlace === 'offices' ? 'text-blue-100' : 'text-slate-500'}`}>
-                  Staff Wi-Fi, Fast Internet &amp; Cameras
-                </p>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActivePlace('residential')}
-              className={`p-5 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-3 ${
-                activePlace === 'residential'
-                  ? 'bg-gradient-to-br from-sky-500 to-blue-600 text-white border-sky-500 shadow-xl shadow-sky-500/25 scale-[1.02]'
-                  : 'bg-white text-slate-700 border-slate-200 hover:border-sky-300 hover:bg-white/80 shadow-xs'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <div
-                  className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold ${
-                    activePlace === 'residential' ? 'bg-white/20 text-white' : 'bg-sky-50 text-sky-600'
-                  }`}
-                >
-                  <Home className="w-5 h-5" />
-                </div>
-                <span
-                  className={`text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full ${
-                    activePlace === 'residential' ? 'bg-white/25 text-white' : 'bg-sky-50 text-sky-700'
-                  }`}
-                >
-                  Societies
-                </span>
-              </div>
-              <div>
-                <h4 className="font-black text-sm sm:text-base leading-tight">Homes &amp; Societies</h4>
-                <p className={`text-[11px] mt-1 ${activePlace === 'residential' ? 'text-sky-100' : 'text-slate-500'}`}>
-                  Society Gates, Flats &amp; Parking
-                </p>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActivePlace('retail')}
-              className={`p-5 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-3 ${
-                activePlace === 'retail'
-                  ? 'bg-gradient-to-br from-indigo-600 to-purple-600 text-white border-indigo-600 shadow-xl shadow-indigo-500/25 scale-[1.02]'
-                  : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300 hover:bg-white/80 shadow-xs'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <div
-                  className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold ${
-                    activePlace === 'retail' ? 'bg-white/20 text-white' : 'bg-indigo-50 text-indigo-600'
-                  }`}
-                >
-                  <Store className="w-5 h-5" />
-                </div>
-                <span
-                  className={`text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full ${
-                    activePlace === 'retail' ? 'bg-white/25 text-white' : 'bg-indigo-50 text-indigo-700'
-                  }`}
-                >
-                  Retail
-                </span>
-              </div>
-              <div>
-                <h4 className="font-black text-sm sm:text-base leading-tight">Shops &amp; Showrooms</h4>
-                <p className={`text-[11px] mt-1 ${activePlace === 'retail' ? 'text-indigo-100' : 'text-slate-500'}`}>
-                  Billing Internet &amp; Cash Counters
-                </p>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActivePlace('factories')}
-              className={`p-5 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-3 ${
-                activePlace === 'factories'
-                  ? 'bg-gradient-to-br from-slate-900 to-blue-950 text-white border-slate-900 shadow-xl shadow-blue-900/25 scale-[1.02]'
-                  : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300 hover:bg-white/80 shadow-xs'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <div
-                  className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold ${
-                    activePlace === 'factories' ? 'bg-white/20 text-white' : 'bg-blue-50 text-blue-800'
-                  }`}
-                >
-                  <Warehouse className="w-5 h-5" />
-                </div>
-                <span
-                  className={`text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full ${
-                    activePlace === 'factories' ? 'bg-white/25 text-white' : 'bg-blue-50 text-blue-800'
-                  }`}
-                >
-                  Factories
-                </span>
-              </div>
-              <div>
-                <h4 className="font-black text-sm sm:text-base leading-tight">Factories &amp; Warehouses</h4>
-                <p className={`text-[11px] mt-1 ${activePlace === 'factories' ? 'text-blue-100' : 'text-slate-500'}`}>
-                  Entry Gates, Boundary &amp; Godowns
-                </p>
-              </div>
-            </button>
-          </div>
-          </BlurZoomReveal>
-
-          {/* Dynamic Place Details Showcase Box */}
-          <BlurZoomReveal direction="up" delay={140}>
-            <div className="rounded-3xl bg-white border border-slate-200/90 shadow-2xl shadow-blue-900/10 p-6 sm:p-10 space-y-8">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-              {/* Left Column: Place Name & How Services Are Used */}
-              <div className="lg:col-span-7 space-y-5">
-                <div className="space-y-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-black text-blue-600 uppercase tracking-widest">
-                      {activePlace === 'offices' && 'Where Used: Corporate Offices & IT Firms'}
-                      {activePlace === 'residential' && 'Where Used: Housing Societies, Apartments & Homes'}
-                      {activePlace === 'retail' && 'Where Used: Shops, Supermarkets & Showrooms'}
-                      {activePlace === 'factories' && 'Where Used: Industrial Plants, Godowns & Logistics Sheds'}
-                    </span>
-                    <span className="text-slate-300">•</span>
-                    <span className="text-xs text-slate-500 font-bold">Nexalus Turnkey Setup</span>
-                  </div>
-                  <h3 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-                    {activePlace === 'offices' && 'CCTV, Fiber Internet & Network Setup for Offices'}
-                    {activePlace === 'residential' && 'CCTV, Home Fiber & Intercom for Housing Societies'}
-                    {activePlace === 'retail' && 'CCTV & Billing Internet for Shops and Showrooms'}
-                    {activePlace === 'factories' && 'CCTV, Outdoor Fiber & Network for Factories & Godowns'}
-                  </h3>
-                  <p className="text-xs sm:text-sm text-slate-600 leading-relaxed pt-1">
-                    {activePlace === 'offices' &&
-                      'We provide fast fiber broadband for video calls, full Wi-Fi roaming across all rooms, neat LAN cabling to every desk, and clear CCTV cameras with mobile phone view.'}
-                    {activePlace === 'residential' &&
-                      'Direct optical fiber connection inside every flat for family internet, paired with 24/7 night-vision cameras at building main gates, parking areas, and lift lobbies.'}
-                    {activePlace === 'retail' &&
-                      'Zero-disconnection fiber internet for POS billing machines, barcode scanners, and UPI QR codes, with high-definition cameras focused on cash counters and entry doors.'}
-                    {activePlace === 'factories' &&
-                      'Long-distance zoom night-vision cameras for factory boundary walls and truck gates, weatherproof armored fiber connecting separate sheds, and warehouse Wi-Fi.'}
-                  </p>
-                </div>
-
-                {/* 4 Clear & Short Service Points */}
-                <div className="space-y-2.5 pt-2">
-                  <h4 className="text-xs font-black uppercase tracking-wider text-slate-400">
-                    Services Delivered by Nexalus in this Place:
-                  </h4>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                    {activePlace === 'offices' && (
-                      <>
-                        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 flex items-start gap-2.5 hover:bg-blue-50/50 hover:border-blue-200 transition-colors">
-                          <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-                          <div>
-                            <strong className="text-slate-900 block font-bold">4K Office Security Cameras</strong>
-                            <span className="text-slate-500 text-[11px]">Installed at reception, entrance, conference rooms &amp; cabins with live mobile view</span>
-                          </div>
-                        </div>
-                        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 flex items-start gap-2.5 hover:bg-blue-50/50 hover:border-blue-200 transition-colors">
-                          <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-                          <div>
-                            <strong className="text-slate-900 block font-bold">High-Speed Optical Fiber</strong>
-                            <span className="text-slate-500 text-[11px]">Fast, stable internet for video calls, cloud files &amp; zero office work stoppage</span>
-                          </div>
-                        </div>
-                        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 flex items-start gap-2.5 hover:bg-blue-50/50 hover:border-blue-200 transition-colors">
-                          <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-                          <div>
-                            <strong className="text-slate-900 block font-bold">Office Wi-Fi &amp; LAN Cabling</strong>
-                            <span className="text-slate-500 text-[11px]">Clean concealed cables to every desk, high-speed Wi-Fi &amp; organized server racks</span>
-                          </div>
-                        </div>
-                        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 flex items-start gap-2.5 hover:bg-blue-50/50 hover:border-blue-200 transition-colors">
-                          <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-                          <div>
-                            <strong className="text-slate-900 block font-bold">Quick Repair &amp; AMC Visits</strong>
-                            <span className="text-slate-500 text-[11px]">Same-day technician support, quarterly camera lens cleaning &amp; wire checkups</span>
-                          </div>
-                        </div>
-                      </>
-                    )}
-
-                    {activePlace === 'residential' && (
-                      <>
-                        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 flex items-start gap-2.5 hover:bg-sky-50/50 hover:border-sky-200 transition-colors">
-                          <CheckCircle2 className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
-                          <div>
-                            <strong className="text-slate-900 block font-bold">Society Main Gate &amp; Parking CCTV</strong>
-                            <span className="text-slate-500 text-[11px]">Night-vision cameras at building entry, parking, lifts &amp; perimeter walls</span>
-                          </div>
-                        </div>
-                        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 flex items-start gap-2.5 hover:bg-sky-50/50 hover:border-sky-200 transition-colors">
-                          <CheckCircle2 className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
-                          <div>
-                            <strong className="text-slate-900 block font-bold">High-Speed Fiber to Every Flat</strong>
-                            <span className="text-slate-500 text-[11px]">Direct optical fiber cable for HD streaming, work from home &amp; smart TV</span>
-                          </div>
-                        </div>
-                        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 flex items-start gap-2.5 hover:bg-sky-50/50 hover:border-sky-200 transition-colors">
-                          <CheckCircle2 className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
-                          <div>
-                            <strong className="text-slate-900 block font-bold">Video Intercom &amp; Gate Entry</strong>
-                            <span className="text-slate-500 text-[11px]">Residents see visitors on mobile app or screen before opening the main gate</span>
-                          </div>
-                        </div>
-                        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 flex items-start gap-2.5 hover:bg-sky-50/50 hover:border-sky-200 transition-colors">
-                          <CheckCircle2 className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
-                          <div>
-                            <strong className="text-slate-900 block font-bold">Fast Local Area Technician</strong>
-                            <span className="text-slate-500 text-[11px]">Prompt local service in your neighborhood for any cable repair or support</span>
-                          </div>
-                        </div>
-                      </>
-                    )}
-
-                    {activePlace === 'retail' && (
-                      <>
-                        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 flex items-start gap-2.5 hover:bg-indigo-50/50 hover:border-indigo-200 transition-colors">
-                          <CheckCircle2 className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
-                          <div>
-                            <strong className="text-slate-900 block font-bold">Cash Counter &amp; Billing CCTV</strong>
-                            <span className="text-slate-500 text-[11px]">Sharp camera focus on cash drawer, billing counter, store aisles &amp; main door</span>
-                          </div>
-                        </div>
-                        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 flex items-start gap-2.5 hover:bg-indigo-50/50 hover:border-indigo-200 transition-colors">
-                          <CheckCircle2 className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
-                          <div>
-                            <strong className="text-slate-900 block font-bold">Uninterrupted Billing Internet</strong>
-                            <span className="text-slate-500 text-[11px]">Fast connection so POS card swipe, barcode bills &amp; UPI payments never fail</span>
-                          </div>
-                        </div>
-                        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 flex items-start gap-2.5 hover:bg-indigo-50/50 hover:border-indigo-200 transition-colors">
-                          <CheckCircle2 className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
-                          <div>
-                            <strong className="text-slate-900 block font-bold">Separate Wi-Fi for Customers</strong>
-                            <span className="text-slate-500 text-[11px]">Keep billing systems isolated and safe while providing store Wi-Fi</span>
-                          </div>
-                        </div>
-                        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 flex items-start gap-2.5 hover:bg-indigo-50/50 hover:border-indigo-200 transition-colors">
-                          <CheckCircle2 className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
-                          <div>
-                            <strong className="text-slate-900 block font-bold">24/7 Mobile View from Anywhere</strong>
-                            <span className="text-slate-500 text-[11px]">Store owners can watch live cameras and audio directly on their smartphone</span>
-                          </div>
-                        </div>
-                      </>
-                    )}
-
-                    {activePlace === 'factories' && (
-                      <>
-                        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 flex items-start gap-2.5 hover:bg-blue-50/50 hover:border-blue-200 transition-colors">
-                          <CheckCircle2 className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
-                          <div>
-                            <strong className="text-slate-900 block font-bold">Boundary &amp; Long-Distance CCTV</strong>
-                            <span className="text-slate-500 text-[11px]">Night-vision zoom cameras covering factory walls, loading docks &amp; plant floors</span>
-                          </div>
-                        </div>
-                        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 flex items-start gap-2.5 hover:bg-blue-50/50 hover:border-blue-200 transition-colors">
-                          <CheckCircle2 className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
-                          <div>
-                            <strong className="text-slate-900 block font-bold">Outdoor Armored Optical Fiber</strong>
-                            <span className="text-slate-500 text-[11px]">Weatherproof fiber lines linking separate factory sheds, offices &amp; machines</span>
-                          </div>
-                        </div>
-                        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 flex items-start gap-2.5 hover:bg-blue-50/50 hover:border-blue-200 transition-colors">
-                          <CheckCircle2 className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
-                          <div>
-                            <strong className="text-slate-900 block font-bold">Truck &amp; Gate Entry Number Logging</strong>
-                            <span className="text-slate-500 text-[11px]">Automatic vehicle number plate cameras to track every delivery truck</span>
-                          </div>
-                        </div>
-                        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 flex items-start gap-2.5 hover:bg-blue-50/50 hover:border-blue-200 transition-colors">
-                          <CheckCircle2 className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
-                          <div>
-                            <strong className="text-slate-900 block font-bold">Warehouse Wi-Fi &amp; AMC Support</strong>
-                            <span className="text-slate-500 text-[11px]">Full Wi-Fi signal for inventory barcode scanners, tablets &amp; maintenance audits</span>
-                          </div>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Right Column: Key Operational Metric & Case Study Box */}
-              <div className="lg:col-span-5 space-y-6">
-                {/* Simple Place Information Overview Card */}
-                <div
-                  className={`p-6 sm:p-7 rounded-3xl text-white space-y-3 shadow-xl ${
-                    activePlace === 'offices'
-                      ? 'bg-gradient-to-br from-blue-600 via-indigo-600 to-blue-700 shadow-blue-500/20'
-                      : activePlace === 'residential'
-                      ? 'bg-gradient-to-br from-sky-500 via-blue-600 to-sky-700 shadow-sky-500/20'
-                      : activePlace === 'retail'
-                      ? 'bg-gradient-to-br from-indigo-600 via-purple-600 to-indigo-700 shadow-indigo-500/20'
-                      : 'bg-gradient-to-br from-slate-900 via-blue-900 to-indigo-950 shadow-blue-900/20'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-black uppercase tracking-wider bg-white/20 px-2.5 py-1 rounded-full">
-                      Nexalus Onsite Setup
-                    </span>
-                    <Award className="w-4 h-4 text-white" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <h4 className="text-lg sm:text-xl font-bold tracking-tight">
-                      {activePlace === 'offices' && 'Turnkey Corporate IT & Camera Setup'}
-                      {activePlace === 'residential' && 'Society Safety & High-Speed Home Internet'}
-                      {activePlace === 'retail' && 'Retail Billing Network & Cash Protection'}
-                      {activePlace === 'factories' && 'Industrial Campus Perimeter & Shed Network'}
-                    </h4>
-                    <p className="text-xs sm:text-sm text-white/90 leading-relaxed font-normal">
-                      {activePlace === 'offices' && 'Concealed cabling to every desk, high-definition security cameras with live mobile view, and fast symmetrical fiber internet for uninterrupted office work.'}
-                      {activePlace === 'residential' && 'Direct optical fiber line into each flat and 24/7 night-vision cameras at building main gates, vehicle parking areas, and elevator lobbies.'}
-                      {activePlace === 'retail' && 'Dedicated internet line so POS machines, card swipe, and UPI payments never fail, paired with sharp cameras monitoring the cash counter and store entry.'}
-                      {activePlace === 'factories' && 'Long-range weatherproof zoom cameras covering boundary walls and gates, with heavy-duty armored fiber connecting all production and warehouse sheds.'}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Verified Regional Deployment (Prominently featuring Sangli) */}
-                <div className="p-6 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-4">
-                  <div className="flex items-center justify-between text-xs font-bold text-slate-900">
-                    <span className="flex items-center gap-1.5">
-                      <Activity className="w-4 h-4 text-blue-600" />
-                      Verified Regional Deployment
-                    </span>
-                    <span className="text-[10px] bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-md font-extrabold uppercase">
-                      Active Client
-                    </span>
-                  </div>
-                  <div className="text-xs text-slate-600 space-y-2">
-                    <div className="font-extrabold text-slate-900 text-sm">
-                      {activePlace === 'offices' && 'Software & Technology Parks, Sangli'}
-                      {activePlace === 'residential' && 'Riverfront Gated Housing Societies, Sangli'}
-                      {activePlace === 'retail' && 'Commercial Showrooms & Bank Branches, Sangli'}
-                      {activePlace === 'factories' && 'Industrial MIDC Plants & Godowns, Sangli-Kolhapur Corridor'}
-                    </div>
-                    <p className="text-[11px] text-slate-500 leading-relaxed">
-                      {activePlace === 'offices' && 'Scope: 140+ Workstations • 12 Managed Switches • 24 CCTV Cameras • 1 Gbps Fiber Line'}
-                      {activePlace === 'residential' && 'Scope: 320 Apartments • FTTH Fiber Connection • 18 Gate Cameras & Intercom Nodes'}
-                      {activePlace === 'retail' && 'Scope: 18 Branch & Retail Locations • POS Billing Internet • Cash Counter 4K CCTV'}
-                      {activePlace === 'factories' && 'Scope: 45,000 Sq.Ft. Facility • 32x PTZ Domes • 40TB RAID NVR • Armored Fiber'}
-                    </p>
-                    <div className="pt-1 flex items-center gap-2 text-[11px] text-blue-700 font-semibold bg-blue-50/80 p-2.5 rounded-lg border border-blue-100">
-                      <Check className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                      <span>Dedicated on-site technician team available in Sangli for prompt service</span>
-                    </div>
-                  </div>
-                  <div className="pt-2 border-t border-slate-200/80">
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      className="w-full font-bold justify-center shadow-md shadow-blue-500/20"
-                      onClick={() => setIsQuoteModalOpen(true)}
-                    >
-                      Request Site Survey in Sangli
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-          </BlurZoomReveal>
-        </div>
-      </section>
-          </React.Fragment>
-        );
+        return <ServiceEnvironmentsSection />;
       case 'sec-why-choose':
         return (
           <React.Fragment key="sec-why-choose">
             {/* =========================================================================
-          SLIDE 7: WHY ORGANIZATIONS CHOOSE NEXALUS (RICH CORPORATE BLUE THEME)
+          WHY CHOOSE NEXALUS - YOUBROADBAND INSPIRED CLEAN WHITE DESIGN
           ========================================================================= */}
-      <section className="w-full bg-gradient-to-b from-[#0a1628] via-[#0f2444] to-[#0a1628] text-white py-16 sm:py-24 border-b border-blue-900/40">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="p-8 sm:p-12 rounded-3xl bg-[#0c1c38]/90 border border-blue-900/50 shadow-2xl space-y-10">
+      <section className="w-full border-b border-slate-200 bg-slate-100 bg-[linear-gradient(105deg,rgba(244,249,255,.95),rgba(231,242,255,.74)),url(/images/installations/field-team.webp)] bg-cover bg-center py-16 sm:py-24">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
           <BlurZoomReveal direction="up" delay={0}>
-            <div className="max-w-3xl space-y-2">
-              <span className="text-xs font-black text-cyan-400 uppercase tracking-widest">
-                Verified Value &amp; Engineering Standards
-              </span>
-              <h3 className="text-2xl sm:text-3xl lg:text-4xl font-black tracking-tight text-white">
-                Why Organizations Choose Nexalus as Their Infrastructure Partner
-              </h3>
-              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                We eliminate multi-vendor friction by combining surveillance hardware distribution with optical network engineering under one unified contract.
+            <div className="text-center space-y-3">
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-50 text-blue-700 text-xs font-black uppercase tracking-wider border border-blue-100">
+                <Wifi className="w-3.5 h-3.5 text-blue-600" />
+                <span>Why Choose Us</span>
+              </div>
+              <h2 className="text-2xl sm:text-3xl lg:text-4xl font-black text-slate-900 tracking-tight">
+                Why Choose Nexalus for Your Connectivity & Security?
+              </h2>
+              <p className="text-sm text-slate-500 max-w-2xl mx-auto leading-relaxed">
+                Our services are trusted by hundreds of businesses and homes across Maharashtra who need consistent speed, uninterrupted connectivity, and reliable infrastructure. With professional local support, you get the best without delays or hassles.
               </p>
             </div>
           </BlurZoomReveal>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-              <BlurZoomReveal direction="up" delay={0} className="h-full">
-                <div className="p-6 rounded-2xl bg-[#09152a]/90 border border-blue-900/60 shadow-lg hover:border-cyan-400/60 transition-all space-y-3 group h-full">
-                  <div className="w-12 h-12 rounded-xl bg-blue-500/10 text-cyan-400 border border-blue-400/20 flex items-center justify-center font-bold group-hover:scale-105 transition-transform">
-                    <Shield className="w-6 h-6" />
-                  </div>
-                  <h4 className="font-bold text-white text-sm group-hover:text-cyan-300 transition-colors">Single Vendor Accountability</h4>
-                  <p className="text-xs text-slate-300 leading-relaxed">
-                    No finger-pointing between your internet service provider and security hardware vendor. We own the complete fiber pipe and video stream.
-                  </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+            <BlurZoomReveal direction="up" delay={0} className="h-full">
+              <div className="flex items-center gap-4 p-5 rounded-2xl bg-slate-50 border border-slate-200/90 hover:bg-white hover:border-blue-200 hover:shadow-md transition-all h-full group">
+                <div className="w-14 h-14 rounded-2xl bg-white border border-slate-200 flex items-center justify-center shrink-0 shadow-sm group-hover:border-blue-300 transition-colors">
+                  <Zap className="w-7 h-7 text-blue-600" />
                 </div>
-              </BlurZoomReveal>
+                <div>
+                  <h4 className="font-bold text-slate-900 text-sm group-hover:text-blue-700 transition-colors">No Installation Charges</h4>
+                  <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">Free on-site installation by our certified field engineers.</p>
+                </div>
+              </div>
+            </BlurZoomReveal>
 
-              <BlurZoomReveal direction="up" delay={80} className="h-full">
-                <div className="p-6 rounded-2xl bg-[#09152a]/90 border border-blue-900/60 shadow-lg hover:border-cyan-400/60 transition-all space-y-3 group h-full">
-                  <div className="w-12 h-12 rounded-xl bg-sky-500/10 text-sky-400 border border-sky-400/20 flex items-center justify-center font-bold group-hover:scale-105 transition-transform">
-                    <Award className="w-6 h-6" />
-                  </div>
-                  <h4 className="font-bold text-white text-sm group-hover:text-sky-300 transition-colors">100% Genuine OEM Hardware</h4>
-                  <p className="text-xs text-slate-300 leading-relaxed">
-                    Direct authorized systems integrator for commercial 4K cameras, next-gen hardware firewalls, and dedicated optical fiber leased lines. Authentic serial numbers and warranties.
-                  </p>
+            <BlurZoomReveal direction="up" delay={60} className="h-full">
+              <div className="flex items-center gap-4 p-5 rounded-2xl bg-slate-50 border border-slate-200/90 hover:bg-white hover:border-blue-200 hover:shadow-md transition-all h-full group">
+                <div className="w-14 h-14 rounded-2xl bg-white border border-slate-200 flex items-center justify-center shrink-0 shadow-sm group-hover:border-blue-300 transition-colors">
+                  <Activity className="w-7 h-7 text-blue-600" />
                 </div>
-              </BlurZoomReveal>
+                <div>
+                  <h4 className="font-bold text-slate-900 text-sm group-hover:text-blue-700 transition-colors">Super Fast Internet</h4>
+                  <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">Symmetrical gigabit fiber speeds with zero throttling guarantee.</p>
+                </div>
+              </div>
+            </BlurZoomReveal>
 
-              <BlurZoomReveal direction="up" delay={160} className="h-full">
-                <div className="p-6 rounded-2xl bg-[#09152a]/90 border border-blue-900/60 shadow-lg hover:border-cyan-400/60 transition-all space-y-3 group h-full">
-                  <div className="w-12 h-12 rounded-xl bg-cyan-500/10 text-cyan-400 border border-cyan-400/20 flex items-center justify-center font-bold group-hover:scale-105 transition-transform">
-                    <Wifi className="w-6 h-6" />
-                  </div>
-                  <h4 className="font-bold text-white text-sm group-hover:text-cyan-300 transition-colors">Precision Fiber Engineering</h4>
-                  <p className="text-xs text-slate-300 leading-relaxed">
-                    Pure optical fiber backhaul designed with redundant ring topologies for minimal jitter, OTDR-tested loss, and enterprise uptime reliability.
-                  </p>
+            <BlurZoomReveal direction="up" delay={120} className="h-full">
+              <div className="flex items-center gap-4 p-5 rounded-2xl bg-slate-50 border border-slate-200/90 hover:bg-white hover:border-blue-200 hover:shadow-md transition-all h-full group">
+                <div className="w-14 h-14 rounded-2xl bg-white border border-slate-200 flex items-center justify-center shrink-0 shadow-sm group-hover:border-blue-300 transition-colors">
+                  <Shield className="w-7 h-7 text-blue-600" />
                 </div>
-              </BlurZoomReveal>
+                <div>
+                  <h4 className="font-bold text-slate-900 text-sm group-hover:text-blue-700 transition-colors">Unlimited Data</h4>
+                  <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">Truly unlimited broadband with no FUP caps on select plans.</p>
+                </div>
+              </div>
+            </BlurZoomReveal>
 
-              <BlurZoomReveal direction="up" delay={240} className="h-full">
-                <div className="p-6 rounded-2xl bg-[#09152a]/90 border border-blue-900/60 shadow-lg hover:border-cyan-400/60 transition-all space-y-3 group h-full">
-                  <div className="w-12 h-12 rounded-xl bg-indigo-500/10 text-indigo-400 border border-indigo-400/20 flex items-center justify-center font-bold group-hover:scale-105 transition-transform">
-                    <Server className="w-6 h-6" />
-                  </div>
-                  <h4 className="font-bold text-white text-sm group-hover:text-indigo-300 transition-colors">Quarterly Health Audits (AMC)</h4>
-                  <p className="text-xs text-slate-300 leading-relaxed">
-                    Proactive camera lens cleaning, NVR storage health diagnostics, optical loop testing, and certified rapid restoration SLAs.
-                  </p>
+            <BlurZoomReveal direction="up" delay={180} className="h-full">
+              <div className="flex items-center gap-4 p-5 rounded-2xl bg-slate-50 border border-slate-200/90 hover:bg-white hover:border-blue-200 hover:shadow-md transition-all h-full group">
+                <div className="w-14 h-14 rounded-2xl bg-white border border-slate-200 flex items-center justify-center shrink-0 shadow-sm group-hover:border-blue-300 transition-colors">
+                  <Award className="w-7 h-7 text-blue-600" />
                 </div>
-              </BlurZoomReveal>
-            </div>
+                <div>
+                  <h4 className="font-bold text-slate-900 text-sm group-hover:text-blue-700 transition-colors">Affordable Plans</h4>
+                  <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">Competitive pricing with monthly and annual broadband plan options.</p>
+                </div>
+              </div>
+            </BlurZoomReveal>
+
+            <BlurZoomReveal direction="up" delay={240} className="h-full">
+              <div className="flex items-center gap-4 p-5 rounded-2xl bg-slate-50 border border-slate-200/90 hover:bg-white hover:border-blue-200 hover:shadow-md transition-all h-full group">
+                <div className="w-14 h-14 rounded-2xl bg-white border border-slate-200 flex items-center justify-center shrink-0 shadow-sm group-hover:border-blue-300 transition-colors">
+                  <Users className="w-7 h-7 text-blue-600" />
+                </div>
+                <div>
+                  <h4 className="font-bold text-slate-900 text-sm group-hover:text-blue-700 transition-colors">OTT Bundled Plans</h4>
+                  <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">Get Netflix, Amazon Prime & more bundled with select broadband plans.</p>
+                </div>
+              </div>
+            </BlurZoomReveal>
+
+            <BlurZoomReveal direction="up" delay={300} className="h-full">
+              <div className="flex items-center gap-4 p-5 rounded-2xl bg-slate-50 border border-slate-200/90 hover:bg-white hover:border-blue-200 hover:shadow-md transition-all h-full group">
+                <div className="w-14 h-14 rounded-2xl bg-white border border-slate-200 flex items-center justify-center shrink-0 shadow-sm group-hover:border-blue-300 transition-colors">
+                  <PhoneCall className="w-7 h-7 text-blue-600" />
+                </div>
+                <div>
+                  <h4 className="font-bold text-slate-900 text-sm group-hover:text-blue-700 transition-colors">24/7 Local Support</h4>
+                  <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">Dedicated regional NOC and rapid on-site technician dispatch.</p>
+                </div>
+              </div>
+            </BlurZoomReveal>
           </div>
         </div>
       </section>
@@ -2426,7 +1702,6 @@ default:
                 <span id="brands" className="block -mt-24 pt-24 invisible pointer-events-none" />
               </>
             )}
-            {sec.id === 'sec-team' && <span id="team" className="block -mt-24 pt-24 invisible pointer-events-none" />}
             {sec.id === 'sec-search' && (
               <>
                 <span id="coverage" className="block -mt-24 pt-24 invisible pointer-events-none" />
@@ -2472,6 +1747,7 @@ default:
         isOpen={isQuoteModalOpen}
         onClose={() => setIsQuoteModalOpen(false)}
         brandId="general"
+        itemType="quote"
       />
 
       {/* Plan-Specific Quote Modal */}

@@ -62,8 +62,7 @@ export const PlanOrderModal: React.FC<PlanOrderModalProps> = ({
   companyId,
   onOrderSuccess
 }) => {
-  const { currentUser, isCustomer } = useAuth();
-  const isCustomerLoggedIn = isCustomer && currentUser?.role === 'customer';
+  const { currentUser, isAuthenticated } = useAuth();
   const { success, error } = useToast();
 
   const [customerName, setCustomerName] = useState('');
@@ -151,9 +150,9 @@ export const PlanOrderModal: React.FC<PlanOrderModalProps> = ({
   const singleTotal = unitPrice * orderQty;
   const grandTotal = isMultiItem ? multiTotal : singleTotal;
 
-  // Auto-close and redirect to Customer Login if accessed without Customer session
+  // Auto-close and redirect to Customer Login if accessed without a signed-in session
   useEffect(() => {
-    if (isOpen && !isCustomerLoggedIn) {
+    if (isOpen && !isAuthenticated) {
       onClose();
       try {
         if (plan) {
@@ -174,37 +173,20 @@ export const PlanOrderModal: React.FC<PlanOrderModalProps> = ({
         })
       );
     }
-  }, [isOpen, isCustomerLoggedIn, plan, isAm, isNi, onClose]);
+  }, [isOpen, isAuthenticated, plan, isAm, isNi, onClose]);
 
-  // Pre-fill user profile
   useEffect(() => {
-    if (isCustomerLoggedIn && currentUser) {
-      if (currentUser.displayName) setCustomerName(currentUser.displayName);
-      if (currentUser.phone) setPhone(currentUser.phone.replace(/\D/g, '').slice(0, 10));
-      if (currentUser.email) setEmail(currentUser.email);
-      if (currentUser.deliveryAddress) {
-        if (currentUser.deliveryAddress.address) setAddress(currentUser.deliveryAddress.address);
-        if (currentUser.deliveryAddress.city) setCity(currentUser.deliveryAddress.city);
-        if (currentUser.deliveryAddress.postcode)
-          setPincode(currentUser.deliveryAddress.postcode.replace(/\D/g, '').slice(0, 6));
-      }
-    }
-  }, [currentUser, isCustomerLoggedIn, isOpen]);
+    if (!isOpen) return;
 
-  // Reset state on open if guest
-  useEffect(() => {
-    if (isOpen) {
-      setCompletedOrder(null);
-      if (!currentUser) {
-        setCustomerName('');
-        setPhone('');
-        setEmail('');
-        setAddress('');
-        setCity('');
-        setPincode('');
-        setNotes('');
-      }
-    }
+    setCompletedOrder(null);
+    setCustomerName(currentUser?.displayName ?? '');
+    const savedPhone = (currentUser?.phone ?? '').replace(/\D/g, '');
+    setPhone(savedPhone.length === 12 && savedPhone.startsWith('91') ? savedPhone.slice(2) : savedPhone);
+    setEmail(currentUser?.email ?? '');
+    setAddress(currentUser?.deliveryAddress?.address ?? '');
+    setCity(currentUser?.deliveryAddress?.city ?? '');
+    setPincode((currentUser?.deliveryAddress?.postcode ?? '').replace(/\D/g, '').slice(0, 6));
+    setNotes('');
   }, [isOpen, currentUser]);
 
   if (!isOpen || (!plan && (!items || items.length === 0))) return null;
@@ -223,7 +205,7 @@ export const PlanOrderModal: React.FC<PlanOrderModalProps> = ({
   const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!isCustomerLoggedIn) {
+    if (!isAuthenticated) {
       error('Login Required', 'Please register or log in to complete your order.');
       onClose();
       return;

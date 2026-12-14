@@ -51,21 +51,52 @@ function getProductBadge(product: Product) {
   return 'Certified';
 }
 
-export const ProductsPage: React.FC = () => {
+export interface ProductsPageProps {
+  companyScope?: 'corporate' | 'nexalus-innovations' | 'am-distributors';
+}
+
+export const ProductsPage: React.FC<ProductsPageProps> = ({ companyScope = 'corporate' }) => {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const brandParam = searchParams.get('brand');
   const catParam = searchParams.get('category');
 
-  // Categories & Products state with instant cache fallback (Parent Company Nexalus Innovations LLP)
+  const isAm = companyScope === 'am-distributors';
+  const isNi = companyScope === 'nexalus-innovations';
+  const cartCompanyId = isAm ? 'am-distributors' : isNi ? 'nexalus-innovations' : 'nexalus-llp';
+  const providerDisplayName = isAm
+    ? 'A.M. Distributors Chiplun'
+    : isNi
+    ? 'Nexalus Innovations'
+    : 'Nexalus Innovations LLP';
+  const productDetailPrefix = isAm
+    ? '/brands/am-distributors/products/'
+    : isNi
+    ? '/brands/nexalus-innovations/products/'
+    : '/products/';
+  const fallbackImage = isAm ? '/images/products/am-water-jar-20l.jpg' : '/images/products/cp-bullet.jpg';
+
+  // Categories & Products state with instant cache fallback
   const [categories, setCategories] = useState<ProductCategory[]>(() => {
-    const cached = getCachedCategories('corporate');
-    return cached.length > 0 ? cached : initialCategories.filter(c => c.companyId === 'nexalus-llp');
+    const cached = getCachedCategories(companyScope);
+    return cached.length > 0
+      ? cached
+      : initialCategories.filter(c =>
+          isAm ? (c.companyId === 'am' || c.brandId === 'am-distributors') :
+          isNi ? (c.companyId === 'nexalus-innovations' || c.brandId === 'nexalus-innovations') :
+          c.companyId === 'nexalus-llp'
+        );
   });
 
   const [products, setProducts] = useState<Product[]>(() => {
-    const cached = getCachedProducts('corporate');
-    return cached.length > 0 ? cached : initialProducts.filter(p => p.companyId === 'nexalus-llp');
+    const cached = getCachedProducts(companyScope);
+    return cached.length > 0
+      ? cached
+      : initialProducts.filter(p =>
+          isAm ? (p.companyId === 'am' || p.brandId === 'am-distributors') :
+          isNi ? (p.companyId === 'nexalus-innovations' || p.brandId === 'nexalus-innovations') :
+          p.companyId === 'nexalus-llp'
+        );
   });
 
   // Active Category Filter: 'all' or category ID
@@ -79,10 +110,10 @@ export const ProductsPage: React.FC = () => {
   const [isBulkQuoteOpen, setIsBulkQuoteOpen] = useState(false);
   const { success } = useToast();
 
-  // Scoped Parent Company Cart Items
+  // Scoped Company Cart Items
   const [cartItems, setCartItems] = useState<CartPlanItem[]>(() => {
     try {
-      return getScopedPlanCart('nexalus-llp');
+      return getScopedPlanCart(cartCompanyId);
     } catch {
       return [];
     }
@@ -91,16 +122,17 @@ export const ProductsPage: React.FC = () => {
   useEffect(() => {
     const handleCartSync = () => {
       try {
-        setCartItems(getScopedPlanCart('nexalus-llp'));
+        setCartItems(getScopedPlanCart(cartCompanyId));
       } catch {}
     };
+    handleCartSync();
     window.addEventListener('nexalus_plan_cart_updated', handleCartSync);
     window.addEventListener('storage', handleCartSync);
     return () => {
       window.removeEventListener('nexalus_plan_cart_updated', handleCartSync);
       window.removeEventListener('storage', handleCartSync);
     };
-  }, []);
+  }, [cartCompanyId]);
 
   const handleAddToCart = (e: React.MouseEvent, product: Product) => {
     e.preventDefault();
@@ -108,14 +140,14 @@ export const ProductsPage: React.FC = () => {
     addToPlanCart({
       planId: product.id,
       planName: product.name,
-      providerName: 'Nexalus Innovations LLP',
-      speed: product.categoryName || 'Commercial Hardware',
+      providerName: providerDisplayName,
+      speed: product.categoryName || (isAm ? 'Wholesale Supply' : 'Commercial Hardware'),
       price: product.price || 0,
       unitPrice: product.price || 0,
       quantity: 1,
       billingPeriod: 'Standard Procurement',
-      brandId: (product.brandId || 'cp-plus') as any,
-      companyId: 'nexalus-llp'
+      brandId: (product.brandId || (isAm ? 'am-distributors' : isNi ? 'nexalus-innovations' : 'cp-plus')) as any,
+      companyId: cartCompanyId
     });
     success('Added to Cart', `${product.name} (Qty: 1) has been added to your cart.`);
   };
@@ -144,8 +176,8 @@ export const ProductsPage: React.FC = () => {
   const loadData = async () => {
     try {
       const [cats, prods] = await Promise.all([
-        getCategories('corporate'),
-        getProducts('corporate', true)
+        getCategories(companyScope),
+        getProducts(companyScope, true)
       ]);
       if (cats.length > 0) setCategories(cats);
       if (prods.length > 0) setProducts(prods);
@@ -159,15 +191,15 @@ export const ProductsPage: React.FC = () => {
 
     const unsubCats = subscribeToCategories((cats) => {
       if (cats && cats.length > 0) setCategories(cats);
-    }, 'corporate');
+    }, companyScope);
 
     const unsubProds = subscribeToProducts((prods) => {
       if (prods && prods.length > 0) setProducts(prods);
-    }, 'corporate');
+    }, companyScope);
 
     const handleUpdate = () => {
-      const freshCats = getCachedCategories('corporate');
-      const freshProds = getCachedProducts('corporate');
+      const freshCats = getCachedCategories(companyScope);
+      const freshProds = getCachedProducts(companyScope);
       if (freshCats.length > 0) setCategories(freshCats);
       setProducts(freshProds);
       loadData();
@@ -186,7 +218,7 @@ export const ProductsPage: React.FC = () => {
       window.removeEventListener('focus', handleUpdate);
       document.removeEventListener('visibilitychange', handleUpdate);
     };
-  }, []);
+  }, [companyScope]);
 
   // Map URL parameters (brand or category) to selectedCategoryId
   useEffect(() => {
@@ -342,25 +374,29 @@ export const ProductsPage: React.FC = () => {
 
   return (
     <div className="flex flex-col w-full bg-[#f8fafc] min-h-screen">
-      {/* 1. TOP BANNER (Samarth Enterprises Style: Dark Navy #09223f with Catalog Pill & Subtitle) */}
-      <section className="w-full bg-[#09223f] text-white py-14 sm:py-16 border-b border-blue-900/40 relative overflow-hidden">
+      {/* 1. TOP BANNER */}
+      <section className={`w-full ${isAm ? 'bg-[#064e3b] border-emerald-900/40' : 'bg-[#09223f] border-blue-900/40'} text-white py-14 sm:py-16 border-b relative overflow-hidden`}>
         <div className="absolute inset-0 opacity-10 bg-[radial-gradient(#38bdf8_1px,transparent_1px)] [background-size:24px_24px] pointer-events-none" />
         <div className="max-w-7xl 2xl:max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
           <div className="max-w-3xl space-y-3">
             {/* Catalog small pill */}
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/20 border border-blue-400/30 text-sky-300 text-xs font-black uppercase tracking-widest">
-              <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse" />
+            <div className={`inline-flex items-center gap-2 px-3 py-1 rounded-full border text-xs font-black uppercase tracking-widest ${isAm ? 'bg-teal-500/20 border-teal-400/30 text-teal-200' : 'bg-blue-500/20 border-blue-400/30 text-sky-300'}`}>
+              <span className={`w-1.5 h-1.5 rounded-full animate-pulse ${isAm ? 'bg-teal-300' : 'bg-sky-400'}`} />
               <span>CATALOG</span>
             </div>
 
             {/* Main Title */}
             <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-white">
-              Product Range
+              {isAm ? 'A.M. Distributors Product Range' : isNi ? 'Nexalus Innovations Product Range' : 'Product Range'}
             </h1>
 
             {/* Description */}
             <p className="text-sm sm:text-base text-slate-300 leading-relaxed font-normal pt-1">
-              Explore our comprehensive range of high-performance networking, security surveillance, optical fiber solutions, and enterprise hardware engineered for reliability.
+              {isAm
+                ? 'Explore our wholesale cold-chain range including 20L packaged mineral water jars, commercial ice cream tubs & cones, and fresh dairy products delivered daily across Konkan.'
+                : isNi
+                ? 'Explore our commercial 4K CCTV surveillance systems, optical fiber equipment, enterprise Layer-2/3 switches, and structured cabling hardware.'
+                : 'Explore our comprehensive range of high-performance networking, security surveillance, optical fiber solutions, and enterprise hardware engineered for reliability.'}
             </p>
           </div>
         </div>
@@ -546,7 +582,7 @@ export const ProductsPage: React.FC = () => {
                   const badge = getProductBadge(product);
                   const displayImage =
                     (product.images && product.images.length > 0 ? product.images[0] : null) ||
-                    '/images/products/cp-bullet.jpg';
+                    fallbackImage;
                   const cartItem = cartItems.find(i => i.planId === product.id);
                   const stockQty = product.stockQuantity !== undefined ? product.stockQuantity : 15;
 
@@ -569,7 +605,7 @@ export const ProductsPage: React.FC = () => {
 
                       {/* Product Image Box (Centered, white background, smooth zoom on hover) */}
                       <div
-                        onClick={() => navigate('/products/' + product.id)}
+                        onClick={() => navigate(productDetailPrefix + product.id)}
                         className="w-full h-44 sm:h-48 flex items-center justify-center p-3 my-1 bg-white cursor-pointer select-none overflow-hidden"
                       >
                         <img
@@ -578,7 +614,7 @@ export const ProductsPage: React.FC = () => {
                           className="max-h-full max-w-full object-contain group-hover:scale-105 transition-transform duration-300"
                           loading="lazy"
                           onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).src = '/images/products/cp-bullet.jpg';
+                            (e.currentTarget as HTMLImageElement).src = fallbackImage;
                           }}
                         />
                       </div>
@@ -592,7 +628,7 @@ export const ProductsPage: React.FC = () => {
 
                         {/* Title */}
                         <h3
-                          onClick={() => navigate('/products/' + product.id)}
+                          onClick={() => navigate(productDetailPrefix + product.id)}
                           className="text-sm sm:text-base font-bold text-slate-900 group-hover:text-blue-700 transition-colors line-clamp-2 leading-snug cursor-pointer"
                           title={product.name}
                         >
@@ -680,7 +716,7 @@ export const ProductsPage: React.FC = () => {
 
                         {/* Arrow Button (View Full Product Details Page) */}
                         <Link
-                          to={'/products/' + product.id}
+                          to={productDetailPrefix + product.id}
                           title="View Product Details"
                           className="w-9 h-9 rounded-xl border border-slate-200 hover:border-blue-500 hover:bg-blue-50 text-slate-700 hover:text-blue-600 flex items-center justify-center transition-all cursor-pointer shrink-0 active:scale-95"
                         >
@@ -704,8 +740,8 @@ export const ProductsPage: React.FC = () => {
           isOpen={true}
           onClose={() => setActiveQuoteProduct(null)}
           brandId={activeQuoteProduct.brandId}
-          websiteId="nexalus-innovations"
-          websiteName="Nexalus Innovations"
+          websiteId={companyScope}
+          websiteName={providerDisplayName}
           sourcePage={`Products Catalog: ${activeQuoteProduct.name}`}
           itemName={activeQuoteProduct.modelNumber ? `${activeQuoteProduct.name} (${activeQuoteProduct.modelNumber})` : activeQuoteProduct.name}
           itemType="product"
@@ -716,8 +752,10 @@ export const ProductsPage: React.FC = () => {
       <QuoteModal
         isOpen={isBulkQuoteOpen}
         onClose={() => setIsBulkQuoteOpen(false)}
-        brandId="nexalus-innovations"
-        itemName="Commercial Equipment Bulk Procurement"
+        brandId={isAm ? 'am-distributors' : isNi ? 'nexalus-innovations' : 'nexalus'}
+        websiteId={companyScope}
+        websiteName={providerDisplayName}
+        itemName={isAm ? 'A.M. Distributors Wholesale Bulk Supply' : 'Commercial Equipment Bulk Procurement'}
         itemType="product"
       />
 

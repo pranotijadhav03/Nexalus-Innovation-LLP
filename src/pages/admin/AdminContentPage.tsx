@@ -10,6 +10,7 @@ import {
   DEFAULT_NEXALUS_SLIDES,
   DEFAULT_OUR_BRANDS_CARDS,
   DEFAULT_PARENT_SECTIONS,
+  getParentSections,
   DEFAULT_INNOVATIONS_SECTIONS,
   DEFAULT_AM_SECTIONS
 } from '../../data/initialData';
@@ -318,18 +319,23 @@ export const AdminContentPage: React.FC = () => {
           setOurBrandsCards(DEFAULT_OUR_BRANDS_CARDS);
         }
 
-        const defaultList = activeScope === 'nexalus-innovations'
-          ? DEFAULT_INNOVATIONS_SECTIONS
-          : activeScope === 'am-distributors'
-          ? DEFAULT_AM_SECTIONS
-          : DEFAULT_PARENT_SECTIONS;
-
-        if (current.sectionsOrder && current.sectionsOrder.length > 0) {
-          const savedIds = new Set(current.sectionsOrder.map((s: any) => s.id));
-          const missing = defaultList.filter(d => !savedIds.has(d.id));
-          setSectionsList([...current.sectionsOrder, ...missing]);
+        if (activeScope === 'corporate') {
+          setSectionsList(getParentSections(current.sectionsOrder));
         } else {
-          setSectionsList(defaultList);
+          const defaultList = activeScope === 'nexalus-innovations' ? DEFAULT_INNOVATIONS_SECTIONS : DEFAULT_AM_SECTIONS;
+          const saved = current.sectionsOrder || [];
+          const hasShowcaseMigration = saved.some(s => s.id === 'sec-inno-category-showcase');
+          const normalizedSaved =
+            activeScope === 'nexalus-innovations' && !hasShowcaseMigration
+              ? saved.map(s =>
+                  ['sec-inno-cctv', 'sec-inno-fiber', 'sec-inno-networking'].includes(s.id)
+                    ? { ...s, visible: false }
+                    : s
+                )
+              : saved;
+          const savedIds = new Set(normalizedSaved.map(section => section.id));
+          const missing = defaultList.filter(d => !savedIds.has(d.id));
+          setSectionsList([...normalizedSaved, ...missing].sort((a, b) => a.order - b.order));
         }
         if (current.whereServicesUsed) {
           setWhereServicesUsed(current.whereServicesUsed);

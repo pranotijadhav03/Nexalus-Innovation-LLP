@@ -11,7 +11,7 @@ import {
   removeFromPlanCart,
   clearPlanCart,
   getCachedBroadbandProviders,
-  getCachedBroadbandPlans,
+  getCachedPublishedBroadbandPlans,
   getCachedInternetPlans
 } from '../../firebase/services';
 import {
@@ -65,12 +65,15 @@ function getEffectiveSpeed(p: { speedNumeric?: number; speed?: string }): number
 
 export const PlansPricingPage: React.FC = () => {
   const { success, info } = useToast();
-  const { isCustomer } = useAuth();
+  const { isAuthenticated } = useAuth();
   const [activeTab, setActiveTab] = useState<ProviderTab>('airtel');
   const [providers, setProviders] = useState<BroadbandProvider[]>(() => getCachedBroadbandProviders());
-  const [broadbandPlans, setBroadbandPlans] = useState<BroadbandPlan[]>(() => getCachedBroadbandPlans());
+  const [broadbandPlans, setBroadbandPlans] = useState<BroadbandPlan[]>(() =>
+    getCachedPublishedBroadbandPlans()
+  );
   const [oneBroadbandPlans, setOneBroadbandPlans] = useState<InternetPlan[]>(() => getCachedInternetPlans());
   const [isLoading, setIsLoading] = useState(false);
+  const [usingReferencePlans, setUsingReferencePlans] = useState(false);
 
   // Cart State
   const [cartItems, setCartItems] = useState<CartPlanItem[]>(() => getPlanCart());
@@ -94,7 +97,8 @@ export const PlansPricingPage: React.FC = () => {
     speed: string;
     price: number | string;
     billingPeriod: string;
-    brandId: 'one-broadband' | 'nexalus-innovations';
+    brandId: 'one-broadband' | 'nexalus-innovations' | 'nexalus';
+    companyId?: string;
   } | null>(null);
 
   // Sync Cart State on custom events
@@ -118,12 +122,13 @@ export const PlansPricingPage: React.FC = () => {
     });
 
     // Real-time live subscription for broadband plans (Airtel, BSNL, RailWire)
-    const unsubBroadband = subscribeToBroadbandPlans((plans) => {
+    const unsubBroadband = subscribeToBroadbandPlans((plans, hasReferencePlans) => {
       if (isMounted) {
         setBroadbandPlans(plans);
+        setUsingReferencePlans(Boolean(hasReferencePlans));
         setIsLoading(false);
       }
-    }, { publishedOnly: true });
+    }, { publishedOnly: true, includeReferencePlansOnError: true });
 
     // Real-time live subscription for legacy One Broadband plans
     const unsubLegacy = subscribeToInternetPlans((plans) => {
@@ -134,10 +139,6 @@ export const PlansPricingPage: React.FC = () => {
 
     const handleDataUpdate = (e?: any) => {
       const key = e?.detail?.key;
-      if (!key || key.includes('plans')) {
-        const cached = getCachedBroadbandPlans();
-        if (isMounted) setBroadbandPlans(cached.filter(p => p.published !== false));
-      }
       if (!key || key.includes('providers')) {
         getBroadbandProviders(true).then(provList => {
           if (isMounted) setProviders(provList);
@@ -235,7 +236,8 @@ export const PlansPricingPage: React.FC = () => {
     speed: string;
     price: number | string;
     billingPeriod: string;
-    brandId: 'one-broadband' | 'nexalus-innovations';
+    brandId: 'one-broadband' | 'nexalus-innovations' | 'nexalus';
+    companyId?: string;
   }) => {
     setSelectedPlanForQuote(plan);
     setIsQuoteModalOpen(true);
@@ -249,7 +251,8 @@ export const PlansPricingPage: React.FC = () => {
     speed: string;
     price: number;
     billingPeriod: string;
-    brandId?: 'one-broadband' | 'nexalus-innovations';
+    brandId?: 'one-broadband' | 'nexalus-innovations' | 'nexalus';
+    companyId?: string;
   }) => {
     addToPlanCart(plan);
     success('Added to Cart', `${plan.providerName} - ${plan.planName} (${plan.speed}) added to your broadband cart.`);
@@ -263,9 +266,10 @@ export const PlansPricingPage: React.FC = () => {
     speed: string;
     price: number | string;
     billingPeriod?: string;
-    brandId?: BrandId | 'one-broadband' | 'nexalus-innovations';
+    brandId?: BrandId | 'one-broadband' | 'nexalus-innovations' | 'nexalus';
+    companyId?: string;
   }) => {
-    if (!isCustomer) {
+    if (!isAuthenticated) {
       try {
         sessionStorage.setItem('nexalus_pending_order_plan', JSON.stringify(plan));
       } catch {}
@@ -500,6 +504,11 @@ export const PlansPricingPage: React.FC = () => {
         </div>
 
         {/* Plans Grid */}
+        {usingReferencePlans && activeTab !== 'one-broadband' && (
+          <p className="mb-4 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-950">
+            Live pricing is unavailable. These are reference tariffs. Request a quote to confirm the current price and availability.
+          </p>
+        )}
         {isLoading ? (
           <div className="p-16 text-center text-slate-500 space-y-3 bg-white rounded-3xl border border-slate-200">
             <Loader2 className="w-8 h-8 animate-spin mx-auto text-blue-600" />
@@ -528,7 +537,8 @@ export const PlansPricingPage: React.FC = () => {
                   speed: 'Custom Feasibility',
                   price: 'Contact for Tariff',
                   billingPeriod: 'monthly',
-                  brandId: activeTab === 'one-broadband' ? 'one-broadband' : 'nexalus-innovations'
+                  brandId: activeTab === 'one-broadband' ? 'one-broadband' : 'nexalus',
+                  companyId: 'nexalus-llp'
                 })
               }
               icon={<PhoneCall className="w-4 h-4" />}
@@ -598,63 +608,25 @@ export const PlansPricingPage: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Dual Action Buttons: Add to Cart & Buy Now */}
-                    <div className="p-6 pt-0 space-y-2">
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleAddToCart({
-                              planId: plan.id,
-                              providerName: 'One Broadband',
-                              planName: plan.name,
-                              speed: plan.speed,
-                              price: plan.price,
-                              billingPeriod: plan.billingPeriod || 'monthly',
-                              brandId: 'one-broadband'
-                            })
-                          }
-                          className="py-2.5 px-3 rounded-xl border border-teal-600 text-teal-700 bg-teal-50/60 hover:bg-teal-100 font-bold text-xs tracking-wide transition-all flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
-                        >
-                          <ShoppingCart className="w-3.5 h-3.5" />
-                          <span>Add to Cart</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleBuyNow({
-                              planId: plan.id,
-                              providerName: 'One Broadband',
-                              planName: plan.name,
-                              speed: plan.speed,
-                              price: plan.price,
-                              billingPeriod: plan.billingPeriod || 'monthly',
-                              brandId: 'one-broadband'
-                            })
-                          }
-                          className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white font-bold text-xs tracking-wide transition-all flex items-center justify-center gap-1.5 shadow-md shadow-teal-600/20 cursor-pointer"
-                        >
-                          <Zap className="w-3.5 h-3.5 fill-current" />
-                          <span>Buy Now</span>
-                        </button>
-                      </div>
-
+                    {/* Apply Now */}
+                    <div className="p-6 pt-0">
                       <button
                         type="button"
                         onClick={() =>
-                          handleOpenQuote({
+                          handleBuyNow({
+                            planId: plan.id,
                             providerName: 'One Broadband',
                             planName: plan.name,
                             speed: plan.speed,
                             price: plan.price,
-                            billingPeriod: plan.billingPeriod,
+                            billingPeriod: plan.billingPeriod || 'monthly',
                             brandId: 'one-broadband'
                           })
                         }
-                        className="w-full text-center text-[11px] font-semibold text-slate-400 hover:text-slate-600 py-1 transition-colors cursor-pointer"
+                        className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-black text-sm tracking-wide transition-all flex items-center justify-center gap-2 shadow-md cursor-pointer"
                       >
-                        Enquire custom feasibility &rarr;
+                        <Zap className="w-4 h-4 fill-current" />
+                        <span>Apply Now</span>
                       </button>
                     </div>
                   </div>
@@ -739,63 +711,26 @@ export const PlansPricingPage: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Dual Action Buttons: Add to Cart & Buy Now */}
-                    <div className="p-6 pt-0 space-y-2">
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleAddToCart({
-                              planId: plan.id,
-                              providerName: meta.name,
-                              planName: plan.name,
-                              speed: plan.speed,
-                              price: plan.price,
-                              billingPeriod: plan.billingPeriod || 'monthly',
-                              brandId: 'nexalus-innovations'
-                            })
-                          }
-                          className="py-2.5 px-3 rounded-xl border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 font-bold text-xs tracking-wide transition-all flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
-                        >
-                          <ShoppingCart className="w-3.5 h-3.5" />
-                          <span>Add to Cart</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleBuyNow({
-                              planId: plan.id,
-                              providerName: meta.name,
-                              planName: plan.name,
-                              speed: plan.speed,
-                              price: plan.price,
-                              billingPeriod: plan.billingPeriod || 'monthly',
-                              brandId: 'nexalus-innovations'
-                            })
-                          }
-                          className={`py-2.5 px-3 rounded-xl bg-gradient-to-r ${meta.color} hover:opacity-95 text-white font-bold text-xs tracking-wide transition-all flex items-center justify-center gap-1.5 shadow-md cursor-pointer`}
-                        >
-                          <Zap className="w-3.5 h-3.5 fill-current" />
-                          <span>Buy Now</span>
-                        </button>
-                      </div>
-
+                    {/* Apply Now */}
+                    <div className="p-6 pt-0">
                       <button
                         type="button"
                         onClick={() =>
-                          handleOpenQuote({
+                          (usingReferencePlans ? handleOpenQuote : handleBuyNow)({
+                            planId: plan.id,
                             providerName: meta.name,
                             planName: plan.name,
                             speed: plan.speed,
                             price: plan.price,
-                            billingPeriod: plan.billingPeriod,
-                            brandId: 'nexalus-innovations'
+                            billingPeriod: plan.billingPeriod || 'monthly',
+                            brandId: 'nexalus',
+                            companyId: 'nexalus-llp'
                           })
                         }
-                        className="w-full text-center text-[11px] font-semibold text-slate-400 hover:text-slate-600 py-1 transition-colors cursor-pointer"
+                        className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-black text-sm tracking-wide transition-all flex items-center justify-center gap-2 shadow-md cursor-pointer"
                       >
-                        Enquire custom feasibility &rarr;
+                        <Zap className="w-4 h-4 fill-current" />
+                        <span>{usingReferencePlans ? 'Request a Quote' : 'Apply Now'}</span>
                       </button>
                     </div>
                   </div>
@@ -827,7 +762,7 @@ export const PlansPricingPage: React.FC = () => {
                 speed: 'Gigabit Dedicated',
                 price: 'Custom Enterprise SLA',
                 billingPeriod: 'monthly',
-                brandId: 'nexalus-innovations'
+                brandId: 'nexalus'
               })
             }
             className="shrink-0"

@@ -120,23 +120,25 @@ export const ServiceCard: React.FC<ServiceCardProps> = ({ service, variant = 'li
         </div>
 
         {/* CTA Button */}
-        <div
-          className={`mt-6 pt-5 border-t ${
-            isDark ? 'border-slate-800' : 'border-slate-100'
-          }`}
-        >
-          <Button
-            variant={isDark ? 'primary' : isAm ? 'teal' : 'primary'}
-            size="sm"
-            className={`w-full text-xs font-semibold justify-center ${
-              isDark ? 'bg-blue-600 hover:bg-blue-500 text-white shadow-md shadow-blue-600/30 font-bold' : ''
+        {service.enquiryEnabled !== false && (
+          <div
+            className={`mt-6 pt-5 border-t ${
+              isDark ? 'border-slate-800' : 'border-slate-100'
             }`}
-            onClick={() => setIsQuoteOpen(true)}
-            icon={<ArrowRight className="w-3.5 h-3.5" />}
           >
-            Enquire for This Service
-          </Button>
-        </div>
+            <Button
+              variant={isDark ? 'primary' : isAm ? 'teal' : 'primary'}
+              size="sm"
+              className={`w-full text-xs font-semibold justify-center ${
+                isDark ? 'bg-blue-600 hover:bg-blue-500 text-white shadow-md shadow-blue-600/30 font-bold' : ''
+              }`}
+              onClick={() => setIsQuoteOpen(true)}
+              icon={<ArrowRight className="w-3.5 h-3.5" />}
+            >
+              {service.enquiryButtonLabel || 'Enquire for This Service'}
+            </Button>
+          </div>
+        )}
       </div>
 
       <QuoteModal
@@ -160,6 +162,10 @@ export const ServiceCard: React.FC<ServiceCardProps> = ({ service, variant = 'li
         sourcePage={`Service Card: ${service.title}`}
         itemName={service.title}
         itemType="service"
+        customTitle={service.enquiryFormTitle}
+        customSubtitle={service.enquiryFormSubtitle}
+        customPlaceholder={service.enquiryPlaceholder}
+        customFields={service.enquiryFields}
       />
     </>
   );

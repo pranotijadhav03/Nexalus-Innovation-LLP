@@ -256,15 +256,10 @@ export const CustomerChoiceModal: React.FC<CustomerChoiceModalProps> = ({
       return;
     }
 
-    const currentPath = window.location.pathname;
-    if (
-      currentPath.startsWith('/login') ||
-      currentPath.startsWith('/register') ||
-      currentPath.startsWith('/account')
-    ) {
-      navigate('/');
-    }
-    // Otherwise stay on current page so customer can continue browsing seamlessly
+    const profilePath = effectiveScope === 'nexalus-llp'
+      ? '/account?section=my_profile'
+      : `/brands/${effectiveScope}/account?section=my_profile`;
+    navigate(profilePath);
   };
 
   const handleRegisterSubmit = async (e: React.FormEvent) => {
@@ -274,10 +269,6 @@ export const CustomerChoiceModal: React.FC<CustomerChoiceModalProps> = ({
     // Form Validations
     if (!regFirstName.trim() || !regLastName.trim()) {
       setFormError('Please enter your First Name and Last Name.');
-      return;
-    }
-    if (!regDob) {
-      setFormError('Please select your Date of Birth.');
       return;
     }
     const emailClean = regEmail.trim().toLowerCase();
@@ -310,7 +301,7 @@ export const CustomerChoiceModal: React.FC<CustomerChoiceModalProps> = ({
         displayName: fullName,
         firstName: regFirstName.trim(),
         lastName: regLastName.trim(),
-        dateOfBirth: regDob,
+        dateOfBirth: '',
         email: emailClean,
         phone: phoneClean,
         password: regPassword,
@@ -328,12 +319,10 @@ export const CustomerChoiceModal: React.FC<CustomerChoiceModalProps> = ({
       if (result.success) {
         success(
           'Registration Successful!',
-          'Your customer profile has been created. Please log in with your password to complete your plan order.'
+          'Your customer profile has been created and you are now signed in.'
         );
-        setLoginEmail(emailClean);
-        setLoginPassword('');
         setFormError(null);
-        setView('login');
+        handleAuthSuccess(result.user);
       } else {
         setFormError(result.error || 'Failed to complete registration. Please try again.');
       }
@@ -1066,24 +1055,6 @@ export const CustomerChoiceModal: React.FC<CustomerChoiceModalProps> = ({
                       onChange={e => setRegLastName(e.target.value)}
                       required
                       className="w-full pl-9 pr-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b2545] focus:bg-white transition-colors"
-                    />
-                  </div>
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Date of Birth <span className="text-rose-500">*</span>
-                  </label>
-                  <div className="relative">
-                    <Calendar className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="date"
-                      name="customer_reg_dob"
-                      value={regDob}
-                      onChange={e => setRegDob(e.target.value)}
-                      required
-                      max={new Date().toISOString().split('T')[0]}
-                      className="w-full pl-9 pr-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b2545] focus:bg-white transition-colors text-slate-700"
                     />
                   </div>
                 </div>
