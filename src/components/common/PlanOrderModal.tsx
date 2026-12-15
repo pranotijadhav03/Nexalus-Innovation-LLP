@@ -179,15 +179,27 @@ export const PlanOrderModal: React.FC<PlanOrderModalProps> = ({
     if (!isOpen) return;
 
     setCompletedOrder(null);
-    setCustomerName(currentUser?.displayName ?? '');
-    const savedPhone = (currentUser?.phone ?? '').replace(/\D/g, '');
+    const fullName =
+      currentUser?.displayName?.trim() ||
+      [currentUser?.firstName, currentUser?.lastName].filter(Boolean).join(' ').trim() ||
+      '';
+    setCustomerName(fullName);
+    const rawPhone =
+      currentUser?.phone ||
+      ((currentUser as any)?.mobile as string | undefined) ||
+      ((currentUser as any)?.phoneNumber as string | undefined) ||
+      '';
+    const savedPhone = rawPhone.replace(/\D/g, '');
     setPhone(savedPhone.length === 12 && savedPhone.startsWith('91') ? savedPhone.slice(2) : savedPhone);
     setEmail(currentUser?.email ?? '');
-    setAddress(currentUser?.deliveryAddress?.address ?? '');
-    setCity(currentUser?.deliveryAddress?.city ?? '');
-    setPincode((currentUser?.deliveryAddress?.postcode ?? '').replace(/\D/g, '').slice(0, 6));
+
+    const scopedAddr = currentUser?.companyProfiles?.[effectiveCompanyId]?.deliveryAddress;
+    const activeAddr = scopedAddr?.address?.trim() ? scopedAddr : currentUser?.deliveryAddress;
+    setAddress(activeAddr?.address ?? '');
+    setCity(activeAddr?.city ?? '');
+    setPincode((activeAddr?.postcode ?? '').replace(/\D/g, '').slice(0, 6));
     setNotes('');
-  }, [isOpen, currentUser]);
+  }, [isOpen, currentUser, effectiveCompanyId]);
 
   if (!isOpen || (!plan && (!items || items.length === 0))) return null;
 

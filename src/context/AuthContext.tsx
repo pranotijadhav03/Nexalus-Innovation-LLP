@@ -548,7 +548,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!currentUser) return { success: false, error: 'No authenticated customer session found.' };
     setIsLoading(true);
     try {
-      const updatedUser = await linkCustomerToCompany(currentUser.uid, targetCompany, customAddress);
+      const updatedUser = await linkCustomerToCompany(currentUser.uid, targetCompany, customAddress, currentUser);
+      try {
+        localStorage.setItem(ACTIVE_USER_CACHE_KEY, JSON.stringify(updatedUser));
+      } catch {}
       setCurrentUser(updatedUser);
       setIsLoading(false);
       return { success: true, user: updatedUser };

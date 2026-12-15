@@ -4190,10 +4190,21 @@ export function isCustomerLinkedToCompany(user?: AdminUser | null, scope?: Compa
 export async function linkCustomerToCompany(
   uid: string,
   targetCompany: CompanyScopeId,
-  customAddress?: CustomerDeliveryAddress
+  customAddress?: CustomerDeliveryAddress,
+  baseUser?: AdminUser
 ): Promise<AdminUser> {
   const users = await getUsers();
-  let user = users.find(u => u.uid === uid || ((u as any).id === uid));
+  let user = users.find(u => u.uid === uid || ((u as any).id === uid)) || baseUser;
+  if ((!user || !user.email) && isFirebaseConfigured && db) {
+    try {
+      const snap = await getDoc(doc(db, 'users', uid));
+      if (snap.exists()) {
+        user = { ...(user || {}), ...snap.data(), uid } as AdminUser;
+      }
+    } catch (err) {
+      console.warn('Could not read user doc during linkCustomerToCompany:', err);
+    }
+  }
   const now = new Date().toISOString();
   const compName = getCompanyFriendlyName(targetCompany);
   const compPrefix = targetCompany === 'am-distributors' ? 'AM-DEPOT-' : targetCompany === 'nexalus-innovations' ? 'TECH-' : 'CUST-';
