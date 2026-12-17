@@ -348,6 +348,22 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
                           {isPaid ? 'Settled & Verified' : 'Due Upon Installation'}
                         </strong>
                       </div>
+                      <div className="flex justify-between pt-1 border-t border-slate-200/70">
+                        <span className="text-slate-600">Order Status:</span>
+                        <strong className="uppercase font-black text-blue-700">
+                          {((order.status || 'new') === 'dispatched' &&
+                          ((order.speed || '').toLowerCase().includes('mbps') ||
+                            (order.speed || '').toLowerCase().includes('gbps'))
+                            ? 'Technician Scheduled'
+                            : (order.status || 'new').replace(/_/g, ' '))}
+                        </strong>
+                      </div>
+                      {order.adminRemarks && (
+                        <div className="flex justify-between gap-2 pt-1 border-t border-slate-200/70">
+                          <span className="text-slate-600 shrink-0">Admin Remarks:</span>
+                          <strong className="text-slate-900 text-right">{order.adminRemarks}</strong>
+                        </div>
+                      )}
                     </div>
                   )}
 

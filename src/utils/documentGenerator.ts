@@ -349,7 +349,9 @@ ${order.paymentStatus === 'paid' ? `
               <div style="font-size:10px; color:#475569; line-height:1.4;">
                 Account Name: <strong>${c.name}</strong><br>
                 Payment Method: <strong style="text-transform:uppercase; color:#0f172a;">${(order.paymentDetails?.method || order.paymentMethod || 'cash_on_installation').replace(/_/g, ' ')}</strong><br>
-                Payment Status: <strong style="color:${order.paymentStatus === 'paid' ? '#16a34a' : '#b45309'}; text-transform:uppercase;">${order.paymentStatus === 'paid' ? 'PAID &amp; CONFIRMED' : 'Due Upon Physical Installation'}</strong>
+                Payment Status: <strong style="color:${order.paymentStatus === 'paid' ? '#16a34a' : '#b45309'}; text-transform:uppercase;">${order.paymentStatus === 'paid' ? 'PAID &amp; CONFIRMED' : 'Due Upon Physical Installation'}</strong><br>
+                Order Status: <strong style="color:#1d4ed8; text-transform:uppercase;">${((order.status || 'new') === 'dispatched' && ((order.speed || '').toLowerCase().includes('mbps') || (order.speed || '').toLowerCase().includes('gbps')) ? 'TECHNICIAN SCHEDULED' : (order.status || 'new').replace(/_/g, ' '))}</strong>
+                ${order.adminRemarks ? `<br>Admin Remarks: <strong style="color:#0f172a;">${order.adminRemarks}</strong>` : ''}
               </div>` : ''}
 
               ${settings.showOfficialNotice !== false ? `
@@ -600,7 +602,9 @@ export function generatePaidReceiptHtml(order: PlanOrder, customSettings?: Recei
                 Account Name: <strong>${c.name}</strong><br>
                 Payment Mode: <strong style="text-transform:uppercase; color:#0f172a;">${(order.paymentDetails?.method || order.paymentMethod).replace(/_/g, ' ')}</strong><br>
                 ${order.paymentDetails?.reference ? `Transaction Ref: <strong style="color:#2563eb;">${order.paymentDetails.reference}</strong><br>` : ''}
-                Settlement Status: <strong style="color:#059669;">PAID &amp; CONFIRMED</strong>
+                Settlement Status: <strong style="color:#059669;">PAID &amp; CONFIRMED</strong><br>
+                Order Status: <strong style="color:#1d4ed8; text-transform:uppercase;">${((order.status || 'new') === 'dispatched' && ((order.speed || '').toLowerCase().includes('mbps') || (order.speed || '').toLowerCase().includes('gbps')) ? 'TECHNICIAN SCHEDULED' : (order.status || 'new').replace(/_/g, ' '))}</strong>
+                ${order.adminRemarks ? `<br>Admin Remarks: <strong style="color:#0f172a;">${order.adminRemarks}</strong>` : ''}
               </div>` : ''}
 
               ${settings.showOfficialNotice !== false ? `

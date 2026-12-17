@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   Zap,
@@ -28,6 +28,7 @@ import {
   ShoppingBag
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { auth } from '../../firebase/config';
 import { useToast } from '../../context/ToastContext';
 import { submitPlanOrder, clearPlanCart } from '../../firebase/services';
 import { PlanOrder, BrandId, CartPlanItem } from '../../types';
@@ -80,6 +81,7 @@ export const PlanOrderModal: React.FC<PlanOrderModalProps> = ({
   const [cartItemsState, setCartItemsState] = useState<CartPlanItem[]>([]);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const isSubmittingRef = useRef(false);
   const [completedOrder, setCompletedOrder] = useState<PlanOrder | null>(null);
   const [isDocModalOpen, setIsDocModalOpen] = useState(false);
 
@@ -216,6 +218,7 @@ export const PlanOrderModal: React.FC<PlanOrderModalProps> = ({
 
   const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingRef.current || isSubmitting) return;
 
     if (!isAuthenticated) {
       error('Login Required', 'Please register or log in to complete your order.');
@@ -244,6 +247,7 @@ export const PlanOrderModal: React.FC<PlanOrderModalProps> = ({
     const emailToSave = email.trim() ? email.trim().toLowerCase() : `${cleanPhone}@customer.nexalus.com`;
     const pinToSave = cleanPin || (isAm ? '415605' : '416415');
 
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
     try {
       const effectivePlanId = isMultiItem
@@ -285,7 +289,7 @@ export const PlanOrderModal: React.FC<PlanOrderModalProps> = ({
           ];
 
       const res = await submitPlanOrder({
-        authUid: currentUser?.uid,
+        authUid: currentUser?.uid || auth?.currentUser?.uid,
         planId: effectivePlanId,
         planName: effectivePlanName,
         providerName: effectiveProviderName,
@@ -333,6 +337,7 @@ export const PlanOrderModal: React.FC<PlanOrderModalProps> = ({
     } catch (err: any) {
       error('Error', err.message || 'Failed to submit order.');
     } finally {
+      isSubmittingRef.current = false;
       setIsSubmitting(false);
     }
   };

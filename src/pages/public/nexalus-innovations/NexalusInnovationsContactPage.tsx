@@ -10,9 +10,19 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { Button } from '../../../components/common/Button';
+import { DynamicServiceFields, useDynamicFormOptions } from '../../../components/common/DynamicServiceFields';
 import { submitEnquiry } from '../../../firebase/services';
 
+const DEFAULT_INNO_OPTIONS = [
+  { value: 'cctv_surveillance', label: '4K Commercial CCTV Surveillance System' },
+  { value: 'fiber_leased_line', label: 'Optical Fiber High-Speed Internet Leased Line' },
+  { value: 'managed_switching', label: 'Enterprise Layer-2/3 Managed Switches & Racks' },
+  { value: 'cctv_network_amc', label: 'Preventive CCTV & Network AMC Contract' }
+];
+
 export const NexalusInnovationsContactPage: React.FC = () => {
+  const { options: scopeOptions } = useDynamicFormOptions('nexalus-innovations', DEFAULT_INNO_OPTIONS);
+  const [customValues, setCustomValues] = useState<Record<string, string>>({});
   const [formData, setFormData] = useState({
     name: '',
     phone: '',
@@ -24,10 +34,21 @@ export const NexalusInnovationsContactPage: React.FC = () => {
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const selectedOption = scopeOptions.find(o => o.value === formData.serviceType) || scopeOptions[0];
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
     try {
+      const customSummary = (selectedOption?.service?.enquiryFields || [])
+        .map(f => {
+          const val = String(customValues[f.id] || '').trim();
+          return val ? `${f.label}: ${val}` : '';
+        })
+        .filter(Boolean)
+        .join(' | ');
+      const fullMessage = [customSummary, formData.message].filter(Boolean).join('\n');
+
       await submitEnquiry({
         brandId: 'nexalus-innovations',
         websiteId: 'nexalus-innovations',
@@ -37,10 +58,12 @@ export const NexalusInnovationsContactPage: React.FC = () => {
         phone: formData.phone,
         email: formData.email,
         enquiryType: 'general',
+        productOrServiceName: selectedOption?.label || formData.serviceType,
         location: formData.location || 'Maharashtra',
-        message: `[Technical Desk - ${formData.serviceType} in ${formData.location}]: ${formData.message}`
+        message: `[Technical Desk - ${selectedOption?.label || formData.serviceType} in ${formData.location}]: ${fullMessage}`
       });
       setIsSubmitted(true);
+      setCustomValues({});
     } finally {
       setIsSubmitting(false);
     }
@@ -232,16 +255,23 @@ export const NexalusInnovationsContactPage: React.FC = () => {
                       Required Technology Scope
                     </label>
                     <select
-                      value={formData.serviceType}
+                      value={selectedOption?.value || formData.serviceType}
                       onChange={e => setFormData({ ...formData, serviceType: e.target.value })}
                       className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-blue-600 bg-white"
                     >
-                      <option value="cctv_surveillance">4K Commercial CCTV Surveillance System</option>
-                      <option value="fiber_leased_line">Optical Fiber High-Speed Internet Leased Line</option>
-                      <option value="managed_switching">Enterprise Layer-2/3 Managed Switches &amp; Racks</option>
-                      <option value="cctv_network_amc">Preventive CCTV &amp; Network AMC Contract</option>
+                      {scopeOptions.map(opt => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
                     </select>
                   </div>
+
+                  <DynamicServiceFields
+                    fields={selectedOption?.service?.enquiryFields}
+                    values={customValues}
+                    onChange={(fieldId, val) => setCustomValues(prev => ({ ...prev, [fieldId]: val }))}
+                  />
 
                   <div>
                     <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">

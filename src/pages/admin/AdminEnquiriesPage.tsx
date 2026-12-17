@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { useOutletContext, useSearchParams } from 'react-router-dom';
+import { useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import {
   subscribeToEnquiries,
   createManualEnquiry,
   updateEnquiryStatus,
+  promoteEnquiryToOrder,
   deleteEnquiry,
   getUsers,
   getCachedUsers
@@ -47,6 +48,7 @@ export const AdminEnquiriesPage: React.FC = () => {
   const { isInnovationsAdmin, isAmAdmin, canManageBrand } = useAuth();
   const outletCtx = useOutletContext<{ activeConsole?: string }>();
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const { success, error } = useToast();
 
   const consoleParam = searchParams.get('console');
@@ -162,6 +164,27 @@ export const AdminEnquiriesPage: React.FC = () => {
 
     setIsUpdating(true);
     try {
+      if (
+        effectiveConsole !== 'master' &&
+        (editStatus === 'in_progress' || editStatus === 'processing' || editStatus === 'dispatched' || editStatus === 'delivered')
+      ) {
+        const orderTargetStatus = editStatus === 'in_progress' ? 'processing' : editStatus;
+        const { order, enquiry } = await promoteEnquiryToOrder(
+          selectedEnquiry,
+          orderTargetStatus,
+          effectiveConsole,
+          internalNotes
+        );
+        setSelectedEnquiry(enquiry);
+        success(
+          'Moved to Orders & Bookings',
+          `Enquiry #${selectedEnquiry.id} is now ${orderTargetStatus.toUpperCase()} (Order #${order.id}).`
+        );
+        setSelectedEnquiry(null);
+        navigate(`/admin/orders?console=${effectiveConsole}`);
+        return;
+      }
+
       const updated = await updateEnquiryStatus(
         selectedEnquiry,
         editStatus,
@@ -448,23 +471,71 @@ export const AdminEnquiriesPage: React.FC = () => {
                       </td>
 
                       <td className="py-3.5 px-4">
-                        <span
-                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
-                            enq.status === 'new'
-                              ? 'bg-amber-50 text-amber-800 border-amber-200'
-                              : enq.status === 'contacted'
-                              ? 'bg-blue-50 text-blue-800 border-blue-200'
-                              : enq.status === 'in_progress'
-                              ? 'bg-purple-50 text-purple-800 border-purple-200'
-                              : enq.status === 'quotation_sent'
-                              ? 'bg-cyan-50 text-cyan-800 border-cyan-200'
-                              : enq.status === 'converted'
-                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                              : 'bg-slate-100 text-slate-600 border-slate-300'
-                          }`}
-                        >
-                          {enq.status.replace('_', ' ').toUpperCase()}
-                        </span>
+                        {effectiveConsole !== 'master' ? (
+                          <select
+                            value={enq.status}
+                            onChange={async (e) => {
+                              const next = e.target.value as EnquiryStatus;
+                              try {
+                                if (next === 'in_progress' || next === 'processing' || next === 'dispatched' || next === 'delivered') {
+                                  const orderTargetStatus = next === 'in_progress' ? 'processing' : next;
+                                  const { order } = await promoteEnquiryToOrder(
+                                    enq,
+                                    orderTargetStatus,
+                                    effectiveConsole,
+                                    enq.internalNotes
+                                  );
+                                  success(
+                                    'Redirected to Orders',
+                                    `Enquiry #${enq.id} moved to Orders (#${order.id}) as ${orderTargetStatus.toUpperCase()}.`
+                                  );
+                                  navigate(`/admin/orders?console=${effectiveConsole}`);
+                                } else {
+                                  await updateEnquiryStatus(enq, next, enq.internalNotes, enq.assignedTo);
+                                  success('Status Updated', `Enquiry #${enq.id} updated to ${next.replace(/_/g, ' ')}.`);
+                                }
+                              } catch (err: any) {
+                                error('Update Failed', err.message || 'Could not update status.');
+                              }
+                            }}
+                            className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full border cursor-pointer focus:outline-hidden ${
+                              enq.status === 'delivered' || enq.status === 'converted'
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                : enq.status === 'dispatched'
+                                ? 'bg-purple-50 text-purple-800 border-purple-200'
+                                : enq.status === 'processing' || enq.status === 'in_progress'
+                                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                : enq.status === 'new'
+                                ? 'bg-blue-50 text-blue-800 border-blue-200'
+                                : 'bg-slate-100 text-slate-600 border-slate-300'
+                            }`}
+                          >
+                            <option value="new">New</option>
+                            <option value="in_progress">In Progress</option>
+                            <option value="processing">Processing</option>
+                            <option value="dispatched">Dispatched</option>
+                            <option value="delivered">Delivered</option>
+                            <option value="closed">Closed</option>
+                          </select>
+                        ) : (
+                          <span
+                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                              enq.status === 'new'
+                                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                : enq.status === 'contacted'
+                                ? 'bg-blue-50 text-blue-800 border-blue-200'
+                                : enq.status === 'in_progress'
+                                ? 'bg-purple-50 text-purple-800 border-purple-200'
+                                : enq.status === 'quotation_sent'
+                                ? 'bg-cyan-50 text-cyan-800 border-cyan-200'
+                                : enq.status === 'converted'
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                : 'bg-slate-100 text-slate-600 border-slate-300'
+                            }`}
+                          >
+                            {enq.status.replace('_', ' ').toUpperCase()}
+                          </span>
+                        )}
                       </td>
 
                       <td className="py-3.5 px-4 text-right">
@@ -632,14 +703,25 @@ export const AdminEnquiriesPage: React.FC = () => {
                   label="Workflow Stage"
                   value={editStatus}
                   onChange={e => setEditStatus(e.target.value as EnquiryStatus)}
-                  options={[
-                    { value: 'new', label: '1. New (Pending Review)' },
-                    { value: 'contacted', label: '2. Contacted (Phone / Email)' },
-                    { value: 'in_progress', label: '3. In Progress (Site Survey)' },
-                    { value: 'quotation_sent', label: '4. Quotation Sent' },
-                    { value: 'converted', label: '5. Converted (Won / Client)' },
-                    { value: 'closed', label: '6. Closed / Lost' }
-                  ]}
+                  options={
+                    effectiveConsole !== 'master'
+                      ? [
+                          { value: 'new', label: '1. New (Pending Review)' },
+                          { value: 'in_progress', label: '2. In Progress (Reviewing)' },
+                          { value: 'processing', label: '3. Processing (Move to Orders)' },
+                          { value: 'dispatched', label: '4. Dispatched (In Transit)' },
+                          { value: 'delivered', label: '5. Delivered (Completed)' },
+                          { value: 'closed', label: '6. Closed / Cancelled' }
+                        ]
+                      : [
+                          { value: 'new', label: '1. New (Pending Review)' },
+                          { value: 'contacted', label: '2. Contacted (Phone / Email)' },
+                          { value: 'in_progress', label: '3. In Progress (Site Survey)' },
+                          { value: 'quotation_sent', label: '4. Quotation Sent' },
+                          { value: 'converted', label: '5. Converted (Won / Client)' },
+                          { value: 'closed', label: '6. Closed / Lost' }
+                        ]
+                  }
                 />
 
                 <div>

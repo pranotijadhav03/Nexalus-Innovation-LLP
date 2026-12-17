@@ -395,11 +395,11 @@ export const AdminProductsPage: React.FC = () => {
 
     let matchesCompany = false;
     if (activeConsole === 'am-distributors' || isAmAdmin) {
-      matchesCompany = p.id.startsWith('prod-am');
+      matchesCompany = p.id.startsWith('prod-am') || p.brandId === 'am-distributors' || p.companyId === 'am' || p.companyId === 'am-distributors';
     } else if (activeConsole === 'nexalus-innovations' || isInnovationsAdmin) {
-      matchesCompany = p.id.startsWith('prod-nexalus-') && !p.id.includes('llp');
+      matchesCompany = (p.id.startsWith('prod-nexalus-') && !p.id.includes('llp')) || p.brandId === 'nexalus-innovations' || p.companyId === 'nexalus-innovations';
     } else {
-      matchesCompany = p.id.includes('nexalus-llp');
+      matchesCompany = p.id.includes('nexalus-llp') || p.companyId === 'nexalus-llp';
     }
 
     let matchesStock = true;
@@ -415,6 +415,33 @@ export const AdminProductsPage: React.FC = () => {
 
     return matchesSearch && matchesCat && matchesCompany && matchesStock;
   });
+
+  const companyScopedProducts = products.filter(p => {
+    if (activeConsole === 'am-distributors' || isAmAdmin) {
+      return p.id.startsWith('prod-am') || p.brandId === 'am-distributors' || p.companyId === 'am' || p.companyId === 'am-distributors';
+    }
+    if (activeConsole === 'nexalus-innovations' || isInnovationsAdmin) {
+      return (p.id.startsWith('prod-nexalus-') && !p.id.includes('llp')) || p.brandId === 'nexalus-innovations' || p.companyId === 'nexalus-innovations';
+    }
+    return p.id.includes('nexalus-llp') || p.companyId === 'nexalus-llp';
+  });
+
+  const highStockCount = companyScopedProducts.filter(p => {
+    const qty = p.stockQuantity !== undefined ? p.stockQuantity : 25;
+    const thresh = p.lowStockThreshold !== undefined ? p.lowStockThreshold : 10;
+    return qty > thresh && p.availability !== 'out_of_stock';
+  }).length;
+
+  const lowStockCount = companyScopedProducts.filter(p => {
+    const qty = p.stockQuantity !== undefined ? p.stockQuantity : 25;
+    const thresh = p.lowStockThreshold !== undefined ? p.lowStockThreshold : 10;
+    return qty > 0 && qty <= thresh && p.availability !== 'out_of_stock';
+  }).length;
+
+  const noStockCount = companyScopedProducts.filter(p => {
+    const qty = p.stockQuantity !== undefined ? p.stockQuantity : 25;
+    return qty === 0 || p.availability === 'out_of_stock';
+  }).length;
 
   const parentCount = products.filter(p => p.id.includes('nexalus-llp')).length;
   const childCount = products.filter(p => p.id.startsWith('prod-nexalus-') && !p.id.includes('llp')).length;
@@ -532,12 +559,72 @@ export const AdminProductsPage: React.FC = () => {
             value={selectedStockFilter}
             onChange={e => setSelectedStockFilter(e.target.value as any)}
           >
-            <option value="all">📦 All Stock Levels</option>
-            <option value="in_stock">🟢 In Stock (Healthy)</option>
-            <option value="low_stock">🟡 Low Stock Alerts Only</option>
-            <option value="out_of_stock">🔴 Out of Stock Only</option>
+            <option value="all">📦 All Stock Levels ({companyScopedProducts.length})</option>
+            <option value="in_stock">🟢 High Stock ({highStockCount})</option>
+            <option value="low_stock">🟡 Low Stock ({lowStockCount})</option>
+            <option value="out_of_stock">🔴 No Stock ({noStockCount})</option>
           </select>
         </div>
+      </div>
+
+      {/* Inventory Health Summary Pills */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <button
+          type="button"
+          onClick={() => setSelectedStockFilter('all')}
+          className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
+            selectedStockFilter === 'all'
+              ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+              : 'bg-white text-slate-800 border-slate-200 hover:border-slate-300'
+          }`}
+        >
+          <div className={`text-[10px] font-bold uppercase tracking-wider ${selectedStockFilter === 'all' ? 'text-slate-300' : 'text-slate-400'}`}>
+            Total Catalog
+          </div>
+          <div className="text-xl font-black mt-0.5">{companyScopedProducts.length}</div>
+        </button>
+        <button
+          type="button"
+          onClick={() => setSelectedStockFilter('in_stock')}
+          className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
+            selectedStockFilter === 'in_stock'
+              ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+              : 'bg-emerald-50/70 text-emerald-900 border-emerald-200 hover:bg-emerald-100/70'
+          }`}
+        >
+          <div className={`text-[10px] font-bold uppercase tracking-wider ${selectedStockFilter === 'in_stock' ? 'text-emerald-100' : 'text-emerald-700'}`}>
+            🟢 High Stock
+          </div>
+          <div className="text-xl font-black mt-0.5">{highStockCount}</div>
+        </button>
+        <button
+          type="button"
+          onClick={() => setSelectedStockFilter('low_stock')}
+          className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
+            selectedStockFilter === 'low_stock'
+              ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
+              : 'bg-amber-50/70 text-amber-900 border-amber-200 hover:bg-amber-100/70'
+          }`}
+        >
+          <div className={`text-[10px] font-bold uppercase tracking-wider ${selectedStockFilter === 'low_stock' ? 'text-amber-100' : 'text-amber-700'}`}>
+            🟡 Low Stock
+          </div>
+          <div className="text-xl font-black mt-0.5">{lowStockCount}</div>
+        </button>
+        <button
+          type="button"
+          onClick={() => setSelectedStockFilter('out_of_stock')}
+          className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
+            selectedStockFilter === 'out_of_stock'
+              ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+              : 'bg-rose-50/70 text-rose-900 border-rose-200 hover:bg-rose-100/70'
+          }`}
+        >
+          <div className={`text-[10px] font-bold uppercase tracking-wider ${selectedStockFilter === 'out_of_stock' ? 'text-rose-100' : 'text-rose-700'}`}>
+            🔴 No Stock
+          </div>
+          <div className="text-xl font-black mt-0.5">{noStockCount}</div>
+        </button>
       </div>
 
       {/* Products Table */}
@@ -616,10 +703,10 @@ export const AdminProductsPage: React.FC = () => {
                                 }`}
                               />
                               {isOut
-                                ? 'Out of Stock (0)'
+                                ? 'No Stock (0)'
                                 : isLow
                                 ? `Low Stock (${qty})`
-                                : `${qty} in Stock`}
+                                : `High Stock (${qty})`}
                             </span>
                           </div>
 

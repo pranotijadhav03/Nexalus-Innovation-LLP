@@ -138,7 +138,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
       setCustomValues({});
 
       setIsSuccess(true);
-      success('Quotation Request Sent', 'Our technical sales team will contact you with an official proposal.');
+      success('Enquiry Submitted Successfully', 'Your enquiry has been received. Our team will contact you shortly.');
       setTimeout(() => {
         setIsSuccess(false);
         if (!currentUser) {
@@ -170,9 +170,9 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
           <div className="inline-flex p-3 rounded-full bg-emerald-100 text-emerald-600 mb-2">
             <CheckCircle2 className="w-10 h-10" />
           </div>
-          <h4 className="text-xl font-bold text-slate-900">Quotation Request Received!</h4>
+          <h4 className="text-xl font-bold text-slate-900">Enquiry Submitted Successfully!</h4>
           <p className="text-sm text-slate-600 max-w-sm mx-auto">
-            A reference enquiry ID has been registered in our CRM. A Nexalus solution specialist will review your requirements and reach out promptly.
+            Your enquiry has been registered in our CRM. You can also track its live status in your Customer Account Orders section.
           </p>
         </div>
       ) : (

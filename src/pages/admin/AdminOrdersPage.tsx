@@ -116,6 +116,9 @@ export const AdminOrdersPage: React.FC = () => {
   const [orderStatus, setOrderStatus] = useState<PlanOrder['status']>('new');
   const [orderPaymentStatus, setOrderPaymentStatus] = useState<PlanOrder['paymentStatus']>('pending');
   const [notes, setNotes] = useState('');
+  const [adminRemarks, setAdminRemarks] = useState('');
+  const [editingRemarkOrderId, setEditingRemarkOrderId] = useState<string | null>(null);
+  const [inlineRemarkText, setInlineRemarkText] = useState('');
   const [assignedEngineer, setAssignedEngineer] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -251,6 +254,7 @@ export const AdminOrdersPage: React.FC = () => {
     setOrderStatus('new');
     setOrderPaymentStatus('pending');
     setNotes('');
+    setAdminRemarks('');
     setAssignedEngineer('');
     setIsCreateModalOpen(true);
   };
@@ -273,6 +277,7 @@ export const AdminOrdersPage: React.FC = () => {
     setOrderStatus(order.status);
     setOrderPaymentStatus(order.paymentStatus || 'pending');
     setNotes(order.notes || '');
+    setAdminRemarks(order.adminRemarks || '');
     setAssignedEngineer(order.assignedEngineer || '');
     setIsEditModalOpen(true);
   };
@@ -311,6 +316,7 @@ export const AdminOrdersPage: React.FC = () => {
           paymentStatus: orderPaymentStatus,
           status: orderStatus,
           notes: notes.trim(),
+          adminRemarks: adminRemarks.trim(),
           assignedEngineer: assignedEngineer.trim()
         });
 
@@ -348,6 +354,7 @@ export const AdminOrdersPage: React.FC = () => {
           paymentMethod,
           status: orderStatus,
           notes: notes.trim(),
+          adminRemarks: adminRemarks.trim(),
           assignedEngineer: assignedEngineer.trim(),
           brandId: assignedBrand,
           companyId: assignedComp
@@ -384,17 +391,32 @@ export const AdminOrdersPage: React.FC = () => {
     return orders.filter((order) => {
       const orderComp = (order.companyId || '').trim();
       const orderBrand = (order.brandId || '').trim();
+      const speedTxt = (order.speed || '').toLowerCase();
+      const provTxt = (order.providerName || '').toLowerCase();
+      const pId = (order.planId || '').toLowerCase();
+      const isBroadbandPlan =
+        speedTxt.includes('mbps') ||
+        speedTxt.includes('gbps') ||
+        provTxt.includes('airtel') ||
+        provTxt.includes('bsnl') ||
+        provTxt.includes('railwire') ||
+        provTxt.includes('one broadband') ||
+        pId.startsWith('airtel') ||
+        pId.startsWith('bsnl') ||
+        pId.startsWith('railwire') ||
+        pId.startsWith('one-');
 
       if (effectiveConsole === 'am-distributors') {
-        return orderComp === 'am-distributors' || orderComp === 'am' || orderBrand === 'am-distributors';
+        return !isBroadbandPlan && (orderComp === 'am-distributors' || orderComp === 'am' || orderBrand === 'am-distributors');
       }
 
       if (effectiveConsole === 'nexalus-innovations') {
-        return orderComp === 'nexalus-innovations' || orderBrand === 'nexalus-innovations';
+        return !isBroadbandPlan && (orderComp === 'nexalus-innovations' || orderBrand === 'nexalus-innovations');
       }
 
       // Master Console: Parent Company (Nexalus Innovations LLP)
-      // Must NOT include child company orders!
+      // Always include broadband plans; exclude child company hardware/FMCG orders!
+      if (isBroadbandPlan) return true;
       if (orderComp === 'am-distributors' || orderComp === 'am' || orderBrand === 'am-distributors') {
         return false;
       }
@@ -547,6 +569,9 @@ export const AdminOrdersPage: React.FC = () => {
             <option value="all">All Statuses</option>
             <option value="new">New</option>
             <option value="confirmed">Confirmed</option>
+            <option value="processing">Processing</option>
+            <option value="dispatched">Dispatched</option>
+            <option value="delivered">Delivered</option>
             <option value="installation_scheduled">Installation Scheduled</option>
             <option value="converted">Active / Connected</option>
             <option value="cancelled">Cancelled</option>
@@ -625,10 +650,13 @@ export const AdminOrdersPage: React.FC = () => {
                 {filteredOrders.map((order) => {
                   const statusColors: Record<PlanOrder['status'], { bg: string; text: string; border: string }> = {
                     new: { bg: 'bg-blue-50', text: 'text-blue-700', border: 'border-blue-200' },
-    site_survey: { bg: 'bg-cyan-50', text: 'text-cyan-700', border: 'border-cyan-200' },
-    activated: { bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-200' },
                     confirmed: { bg: 'bg-indigo-50', text: 'text-indigo-700', border: 'border-indigo-200' },
+                    processing: { bg: 'bg-amber-50', text: 'text-amber-700', border: 'border-amber-200' },
+                    site_survey: { bg: 'bg-cyan-50', text: 'text-cyan-700', border: 'border-cyan-200' },
                     installation_scheduled: { bg: 'bg-amber-50', text: 'text-amber-700', border: 'border-amber-200' },
+                    dispatched: { bg: 'bg-purple-50', text: 'text-purple-700', border: 'border-purple-200' },
+                    delivered: { bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-200' },
+                    activated: { bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-200' },
                     converted: { bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-200' },
                     cancelled: { bg: 'bg-rose-50', text: 'text-rose-700', border: 'border-rose-200' }
                   };
@@ -761,12 +789,80 @@ export const AdminOrdersPage: React.FC = () => {
                       </td>
 
                       {/* Status */}
-                      <td className="px-4 py-3.5 whitespace-nowrap">
-                        <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${color.bg} ${color.text} ${color.border}`}>
-                          {order.status === 'new' && <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse"></span>}
-                          {order.status === 'converted' && <CheckCircle2 className="w-3 h-3" />}
-                          {order.status.replace(/_/g, ' ')}
-                        </span>
+                      <td className="px-4 py-3.5">
+                        <div className="space-y-1.5">
+                          <select
+                            value={order.status}
+                            onChange={async (e) => {
+                              const next = e.target.value as PlanOrder['status'];
+                              try {
+                                await updatePlanOrder(order.id, { status: next });
+                                success('Status Updated', `Order #${order.id} marked as ${next.replace(/_/g, ' ')}.`);
+                              } catch (err: any) {
+                                error('Update Failed', err.message || 'Could not update status.');
+                              }
+                            }}
+                            className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full border cursor-pointer focus:outline-hidden ${color.bg} ${color.text} ${color.border}`}
+                            title="Change Order Status"
+                          >
+                            <option value="new">New</option>
+                            <option value="confirmed">Confirmed</option>
+                            <option value="processing">Processing</option>
+                            {((order.speed || '').toLowerCase().includes('mbps') || (order.speed || '').toLowerCase().includes('gbps')) ? (
+                              <>
+                                <option value="installation_scheduled">Technician Scheduled</option>
+                                <option value="activated">Activated</option>
+                              </>
+                            ) : (
+                              <>
+                                <option value="dispatched">Dispatched</option>
+                                <option value="delivered">Delivered</option>
+                              </>
+                            )}
+                            <option value="cancelled">Cancelled</option>
+                          </select>
+                          {editingRemarkOrderId === order.id ? (
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="text"
+                                value={inlineRemarkText}
+                                onChange={(e) => setInlineRemarkText(e.target.value)}
+                                placeholder="Customer remark..."
+                                className="w-36 px-2 py-1 text-[10px] border border-blue-300 rounded-md bg-white focus:outline-hidden"
+                              />
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await updatePlanOrder(order.id, { adminRemarks: inlineRemarkText.trim() });
+                                  setEditingRemarkOrderId(null);
+                                  success('Remark Saved', 'Customer-visible remark updated.');
+                                }}
+                                className="px-2 py-1 text-[10px] font-bold bg-blue-600 text-white rounded-md cursor-pointer"
+                              >
+                                Save
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingRemarkOrderId(null)}
+                                className="px-1.5 py-1 text-[10px] text-slate-500 hover:text-slate-700 cursor-pointer"
+                              >
+                                ✕
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingRemarkOrderId(order.id);
+                                setInlineRemarkText(order.adminRemarks || '');
+                              }}
+                              className="text-left text-[10px] text-slate-600 hover:text-blue-700 max-w-[190px] truncate block cursor-pointer"
+                              title={order.adminRemarks ? `${order.adminRemarks} (Click to edit)` : 'Click to add customer-visible remark'}
+                            >
+                              {order.adminRemarks ? `Note: ${order.adminRemarks} ✎` : '+ Add Remark'}
+                            </button>
+                          )}
+                        </div>
                       </td>
 
                       {/* Actions */}
@@ -999,6 +1095,9 @@ export const AdminOrdersPage: React.FC = () => {
               options={[
                 { value: 'new', label: 'New Booking' },
                 { value: 'confirmed', label: 'Confirmed' },
+                { value: 'processing', label: 'Processing' },
+                { value: 'dispatched', label: 'Dispatched' },
+                { value: 'delivered', label: 'Delivered' },
                 { value: 'installation_scheduled', label: 'Installation Scheduled' },
                 { value: 'converted', label: 'Active & Connected' },
                 { value: 'cancelled', label: 'Cancelled' }
@@ -1028,10 +1127,18 @@ export const AdminOrdersPage: React.FC = () => {
               label="Internal Admin Notes"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Notes on fiber pole, ONT modem model, special customer requests..."
+              placeholder="Internal notes (not shown as remark)..."
               rows={2}
             />
           </div>
+
+          <TextArea
+            label="Customer-Visible Admin Remarks"
+            value={adminRemarks}
+            onChange={(e) => setAdminRemarks(e.target.value)}
+            placeholder="e.g. Order packed at Chiplun depot, dispatched via morning van / Technician arriving at 11 AM..."
+            rows={2}
+          />
 
           <div className="pt-3 flex justify-end gap-2 border-t border-slate-100">
             <Button

@@ -518,6 +518,22 @@ export const AdminPlansPage: React.FC = () => {
     }
   };
 
+  const handleToggleOnePublished = async (plan: InternetPlan) => {
+    const nextPublished = !plan.published;
+    try {
+      await updateInternetPlan(plan.id, { published: nextPublished });
+      setOneBroadbandPlans(prev =>
+        prev.map(p => (p.id === plan.id ? { ...p, published: nextPublished } : p))
+      );
+      success(
+        'Visibility Updated',
+        `${plan.name} is now ${nextPublished ? 'Published (Visible)' : 'Hidden (Draft)'}.`
+      );
+    } catch (err: any) {
+      error('Failed to update visibility', err.message);
+    }
+  };
+
   // --- DELETE HANDLER ---
   const handleDelete = async () => {
     if (!deleteCandidate) return;
@@ -747,13 +763,19 @@ export const AdminPlansPage: React.FC = () => {
                     </td>
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-1.5">
-                        <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                            plan.published ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
+                        <button
+                          type="button"
+                          onClick={() => handleToggleOnePublished(plan)}
+                          title="Click to show or hide this plan on the website"
+                          className={`inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-1 rounded-full border cursor-pointer transition-colors ${
+                            plan.published
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                              : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
                           }`}
                         >
-                          {plan.published ? 'Published' : 'Draft'}
-                        </span>
+                          {plan.published ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                          <span>{plan.published ? 'Published' : 'Hidden'}</span>
+                        </button>
                         {plan.popular && (
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700">
                             Popular

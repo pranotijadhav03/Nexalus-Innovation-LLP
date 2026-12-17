@@ -60,7 +60,17 @@ export interface Product {
 }
 
 export type PaymentStatus = 'pending' | 'paid' | 'failed' | 'refunded';
-export type OrderInstallationStatus = 'new' | 'confirmed' | 'site_survey' | 'installation_scheduled' | 'activated' | 'converted' | 'cancelled';
+export type OrderInstallationStatus =
+  | 'new'
+  | 'confirmed'
+  | 'processing'
+  | 'site_survey'
+  | 'installation_scheduled'
+  | 'dispatched'
+  | 'delivered'
+  | 'activated'
+  | 'converted'
+  | 'cancelled';
 
 export interface PlanOrderPaymentDetails {
   collectedAt: string;
@@ -129,7 +139,15 @@ export interface PlanOrder {
   paymentDetails?: PlanOrderPaymentDetails;
   receiptNumber?: string;
   notes?: string;
+  adminRemarks?: string;
+  statusHistory?: Array<{
+    status: OrderInstallationStatus;
+    remark?: string;
+    updatedAt: string;
+    updatedBy?: string;
+  }>;
   assignedEngineer?: string;
+  enquiryId?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -411,7 +429,7 @@ export interface Project {
   updatedAt: string;
 }
 
-export type EnquiryStatus = 'new' | 'contacted' | 'in_progress' | 'quotation_sent' | 'converted' | 'closed';
+export type EnquiryStatus = 'new' | 'contacted' | 'in_progress' | 'quotation_sent' | 'processing' | 'dispatched' | 'delivered' | 'converted' | 'closed';
 
 export interface Enquiry {
   id: string;
@@ -431,6 +449,7 @@ export interface Enquiry {
   status: EnquiryStatus;
   assignedTo?: string;
   internalNotes?: string;
+  linkedOrderId?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -756,4 +775,37 @@ export interface ReceiptSettings {
   gstRate?: number;
   gstNumber?: string;
   gstInclusive?: boolean;
+}
+
+export interface PurchaseItem {
+  productId?: string;
+  itemName: string;
+  sku?: string;
+  quantity: number;
+  unitCost: number;
+  taxPercent?: number;
+  totalCost: number;
+}
+
+export interface PurchaseRecord {
+  id: string;
+  companyId: CompanyScopeId;
+  billNumber: string;
+  supplierName: string;
+  supplierPhone?: string;
+  supplierGstin?: string;
+  purchaseDate: string;
+  items: PurchaseItem[];
+  subtotal: number;
+  taxAmount: number;
+  totalAmount: number;
+  paymentStatus: 'paid' | 'pending' | 'partial';
+  paymentMode?: 'cash' | 'bank_transfer' | 'upi' | 'credit';
+  sourceFormat: 'manual' | 'excel' | 'pdf';
+  attachmentName?: string;
+  attachmentDataUrl?: string;
+  notes?: string;
+  stockUpdated: boolean;
+  createdAt: string;
+  updatedAt: string;
 }

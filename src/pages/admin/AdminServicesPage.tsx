@@ -454,79 +454,93 @@ export const AdminServicesPage: React.FC = () => {
       <Modal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
-        title={editingService ? 'Edit Service' : 'Create New Service'}
-        maxWidth="lg"
+        title={editingService ? 'Edit Service & Enquiry Form' : 'Create New Service & Enquiry Form'}
+        subtitle="Configure service details on the left and customize the customer enquiry form & dropdowns on the right."
+        maxWidth="4xl"
       >
-        <form onSubmit={handleSave} className="space-y-4">
-          <Input
-            label="Service Title *"
-            placeholder="e.g. Turnkey CCTV Installation & Configuration"
-            value={title}
-            onChange={e => setTitle(e.target.value)}
-            required
-          />
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {isSuperAdmin ? (
-              <Select
-                label="Operating Company *"
-                value={brandId}
-                onChange={e => setBrandId(e.target.value as any)}
-                options={[
-                  ...(activeConsole === 'master' ? [{ value: 'nexalus', label: 'Nexalus Corporate Parent (Turnkey & Infrastructure)' }] : []),
-                  ...(activeConsole === 'nexalus-innovations' ? [{ value: 'nexalus-innovations', label: 'Nexalus Innovations (CCTV, Internet, Network)' }] : []),
-                  ...(activeConsole === 'am-distributors' ? [{ value: 'am-distributors', label: 'A.M. Distributors Chiplun (Cold-Chain)' }] : [])
-                ]}
-              />
-            ) : (
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
-                  Operating Company
-                </label>
-                <div className="p-2.5 bg-slate-100 rounded-lg text-xs font-bold text-slate-800">
-                  {brandId === 'am-distributors' ? 'A.M. Distributors Chiplun' : 'Nexalus Innovations'} (Role Locked)
-                </div>
+        <form onSubmit={handleSave} className="space-y-5">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* LEFT COLUMN: Core Service Details */}
+            <div className="lg:col-span-6 space-y-4">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500 border-b border-slate-100 pb-2">
+                1. Service Details
               </div>
-            )}
+              <Input
+                label="Service Title *"
+                placeholder="e.g. Turnkey CCTV Installation & Configuration"
+                value={title}
+                onChange={e => setTitle(e.target.value)}
+                required
+              />
 
-            <Select
-              label="Service Icon"
-              value={iconName}
-              onChange={e => setIconName(e.target.value)}
-              options={[
-                { value: 'ShieldCheck', label: 'Shield (Security)' },
-                { value: 'Wifi', label: 'Wifi (Broadband)' },
-                { value: 'Wrench', label: 'Wrench (Maintenance/AMC)' },
-                { value: 'Building2', label: 'Building (Enterprise)' },
-                { value: 'Server', label: 'Server (Data & Network)' },
-                { value: 'Cpu', label: 'Cpu (Hardware & Systems)' }
-              ]}
-            />
-          </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {isSuperAdmin ? (
+                  <Select
+                    label="Operating Company *"
+                    value={brandId}
+                    onChange={e => setBrandId(e.target.value as any)}
+                    options={[
+                      ...(activeConsole === 'master' ? [{ value: 'nexalus', label: 'Nexalus Corporate Parent' }] : []),
+                      ...(activeConsole === 'nexalus-innovations' ? [{ value: 'nexalus-innovations', label: 'Nexalus Innovations' }] : []),
+                      ...(activeConsole === 'am-distributors' ? [{ value: 'am-distributors', label: 'A.M. Distributors Chiplun' }] : [])
+                    ]}
+                  />
+                ) : (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
+                      Operating Company
+                    </label>
+                    <div className="p-2.5 bg-slate-100 rounded-lg text-xs font-bold text-slate-800">
+                      {brandId === 'am-distributors' ? 'A.M. Distributors Chiplun' : 'Nexalus Innovations'}
+                    </div>
+                  </div>
+                )}
 
-          <TextArea
-            label="Short Summary"
-            placeholder="One-paragraph summary for cards..."
-            rows={2}
-            value={shortDescription}
-            onChange={e => setShortDescription(e.target.value)}
-            required
-          />
+                <Select
+                  label="Service Icon"
+                  value={iconName}
+                  onChange={e => setIconName(e.target.value)}
+                  options={[
+                    { value: 'ShieldCheck', label: 'Shield (Security)' },
+                    { value: 'Wifi', label: 'Wifi (Broadband)' },
+                    { value: 'Wrench', label: 'Wrench (Maintenance/AMC)' },
+                    { value: 'Building2', label: 'Building (Enterprise)' },
+                    { value: 'Server', label: 'Server (Data & Network)' },
+                    { value: 'Cpu', label: 'Cpu (Hardware & Systems)' }
+                  ]}
+                />
+              </div>
 
-          <TextArea
-            label="Full Detailed Description"
-            placeholder="In-depth explanation of technical deliverables, site surveys, and scope..."
-            rows={3}
-            value={fullDescription}
-            onChange={e => setFullDescription(e.target.value)}
-          />
+              <TextArea
+                label="Short Summary"
+                placeholder="One-paragraph summary for cards..."
+                rows={2}
+                value={shortDescription}
+                onChange={e => setShortDescription(e.target.value)}
+                required
+              />
 
-          <Input
-            label="Target Audience (comma-separated)"
-            placeholder="Residential, Commercial, Industrial Complexes"
-            value={targetAudience}
-            onChange={e => setTargetAudience(e.target.value)}
-          />
+              <TextArea
+                label="Full Detailed Description"
+                placeholder="In-depth explanation of technical deliverables, site surveys, and scope..."
+                rows={4}
+                value={fullDescription}
+                onChange={e => setFullDescription(e.target.value)}
+              />
+
+              <Input
+                label="Target Audience (comma-separated)"
+                placeholder="Residential, Commercial, Industrial Complexes"
+                value={targetAudience}
+                onChange={e => setTargetAudience(e.target.value)}
+              />
+            </div>
+
+            {/* RIGHT COLUMN: Dynamic Enquiry Form Settings */}
+            <div className="lg:col-span-6 space-y-4">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500 border-b border-slate-100 pb-2">
+                2. Customer Enquiry Form Designer
+              </div>
 
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
             <div className="flex items-center justify-between">
@@ -724,8 +738,10 @@ export const AdminServicesPage: React.FC = () => {
               </div>
             )}
           </div>
+            </div>
+          </div>
 
-          <div className="pt-2 flex items-center justify-between border-t border-slate-100">
+          <div className="pt-3 flex items-center justify-between border-t border-slate-100">
             <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700">
               <input
                 type="checkbox"

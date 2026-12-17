@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { Navbar } from './Navbar';
+import { Breadcrumbs } from './Breadcrumbs';
 import { Footer } from './Footer';
 import { CustomerChoiceModal, CustomerModalView } from './CustomerChoiceModal';
 import { PlanOrderModal } from './PlanOrderModal';
@@ -136,6 +137,7 @@ export const PublicLayout: React.FC = () => {
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 relative">
       <ScrollToTop />
       <Navbar />
+      <Breadcrumbs variant="public" />
 
       <main className="flex-1">
         <Outlet />

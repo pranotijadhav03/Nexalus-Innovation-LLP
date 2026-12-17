@@ -165,6 +165,11 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
     }
 
+    // 8. Vyapar-Style Purchases & Bills (Scoped by Department)
+    match /purchases/{purchaseId} {
+      allow read, write: if isAdmin();
+    }
+
     // 7. Admin Real-Time Notifications
     match /admin_notifications/{notificationId} {
       // Authorized administrators can read and dismiss alerts

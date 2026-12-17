@@ -13,9 +13,20 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { Button } from '../../../components/common/Button';
+import { DynamicServiceFields, useDynamicFormOptions } from '../../../components/common/DynamicServiceFields';
 import { submitEnquiry } from '../../../firebase/services';
 
+const DEFAULT_AM_OPTIONS = [
+  { value: 'mineral_water_20l', label: 'Packaged Mineral Water (20-Litre Dispensers)' },
+  { value: 'water_retail_bottles', label: 'Bottled Water Cases (500ml / 1L Retail Cartons)' },
+  { value: 'icecream_commercial', label: 'Commercial Ice Cream (Bulk Tubs & Freezers)' },
+  { value: 'daily_milk_pouches', label: 'Daily 4:00 AM Fresh Milk Pouches & Crates' },
+  { value: 'butter_ghee_dairy', label: 'Pure Cow Ghee & Table Butter Commercial Tins' }
+];
+
 export const AmDistributorsContactPage: React.FC = () => {
+  const { options: scopeOptions } = useDynamicFormOptions('am-distributors', DEFAULT_AM_OPTIONS);
+  const [customValues, setCustomValues] = useState<Record<string, string>>({});
   const [formData, setFormData] = useState({
     name: '',
     phone: '',
@@ -28,10 +39,21 @@ export const AmDistributorsContactPage: React.FC = () => {
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const selectedOption = scopeOptions.find(o => o.value === formData.productLine) || scopeOptions[0];
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
     try {
+      const customSummary = (selectedOption?.service?.enquiryFields || [])
+        .map(f => {
+          const val = String(customValues[f.id] || '').trim();
+          return val ? `${f.label}: ${val}` : '';
+        })
+        .filter(Boolean)
+        .join(' | ');
+      const fullMessage = [customSummary, formData.message].filter(Boolean).join('\n');
+
       await submitEnquiry({
         brandId: 'am-distributors',
         websiteId: 'am-distributors',
@@ -41,10 +63,12 @@ export const AmDistributorsContactPage: React.FC = () => {
         phone: formData.phone,
         email: formData.email,
         enquiryType: 'general',
+        productOrServiceName: selectedOption?.label || formData.productLine,
         location: formData.location || 'Chiplun',
-        message: `[Chiplun Depot Wholesale - ${formData.productLine} for ${formData.establishmentName} in ${formData.location}]: ${formData.message}`
+        message: `[Chiplun Depot Wholesale - ${selectedOption?.label || formData.productLine} for ${formData.establishmentName} in ${formData.location}]: ${fullMessage}`
       });
       setIsSubmitted(true);
+      setCustomValues({});
     } finally {
       setIsSubmitting(false);
     }
@@ -237,17 +261,23 @@ export const AmDistributorsContactPage: React.FC = () => {
                       Required Distribution Category
                     </label>
                     <select
-                      value={formData.productLine}
+                      value={selectedOption?.value || formData.productLine}
                       onChange={e => setFormData({ ...formData, productLine: e.target.value })}
                       className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-teal-600 bg-white"
                     >
-                      <option value="mineral_water_20l">Packaged Mineral Water (20-Litre Dispensers)</option>
-                      <option value="water_retail_bottles">Bottled Water Cases (500ml / 1L Retail Cartons)</option>
-                      <option value="icecream_commercial">Commercial Ice Cream (Bulk Tubs &amp; Freezers)</option>
-                      <option value="daily_milk_pouches">Daily 4:00 AM Fresh Milk Pouches &amp; Crates</option>
-                      <option value="butter_ghee_dairy">Pure Cow Ghee &amp; Table Butter Commercial Tins</option>
+                      {scopeOptions.map(opt => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
                     </select>
                   </div>
+
+                  <DynamicServiceFields
+                    fields={selectedOption?.service?.enquiryFields}
+                    values={customValues}
+                    onChange={(fieldId, val) => setCustomValues(prev => ({ ...prev, [fieldId]: val }))}
+                  />
 
                   <div>
                     <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">

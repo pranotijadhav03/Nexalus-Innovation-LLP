@@ -551,6 +551,10 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
         planName.includes('camera')
       );
 
+      if (orderComp === 'nexalus-llp') {
+        return effectiveScope === 'nexalus-llp';
+      }
+
       if (effectiveScope === 'am-distributors') {
         return isAm;
       }
@@ -717,15 +721,20 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
     }
   }, [isChildCompany, activeSection]);
 
-  // Load Customer Inquiries
+  // Load Customer Inquiries (with live updates)
   useEffect(() => {
-    if (currentUser?.email) {
+    if (!currentUser?.email) return;
+    const loadInq = () => {
       setIsLoadingInquiries(true);
       getCustomerEnquiries(currentUser.email)
         .then(res => setInquiries(res))
         .catch(err => console.warn('Failed to load enquiries:', err))
         .finally(() => setIsLoadingInquiries(false));
-    }
+    };
+    loadInq();
+    const onDataUpdate = () => loadInq();
+    window.addEventListener('nexalus_data_update', onDataUpdate);
+    return () => window.removeEventListener('nexalus_data_update', onDataUpdate);
   }, [currentUser?.email]);
 
   // ==========================================
@@ -1747,7 +1756,7 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
       ? [
           { id: 'account_summary', label: 'Account Summary', icon: <Package className="w-4 h-4" /> },
           { id: 'my_cart', label: 'My Cart', badge: scopedCartItems.length > 0 ? scopedCartItems.length : undefined, icon: <ShoppingCart className="w-4 h-4" /> },
-          { id: 'broadband_orders', label: 'My Orders & Challans', badge: scopedCustomerOrders.length > 0 ? scopedCustomerOrders.length : undefined, icon: <ShoppingBag className="w-4 h-4" /> },
+          { id: 'broadband_orders', label: 'Orders', badge: (scopedCustomerOrders.length + scopedInquiries.filter(i => !i.linkedOrderId).length) > 0 ? (scopedCustomerOrders.length + scopedInquiries.filter(i => !i.linkedOrderId).length) : undefined, icon: <ShoppingBag className="w-4 h-4" /> },
           { id: 'my_profile', label: 'My Profile', icon: <User className="w-4 h-4" /> },
           { id: 'support_tickets', label: 'Support & Inquiries', badge: (scopedInquiries.length + ticketsList.length) > 0 ? (scopedInquiries.length + ticketsList.length) : undefined, icon: <HelpCircle className="w-4 h-4" /> },
           { id: 'portal_password', label: 'Security & Password', icon: <Lock className="w-4 h-4" /> }
@@ -1756,7 +1765,7 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
       ? [
           { id: 'account_summary', label: 'Account Summary', icon: <ShieldCheck className="w-4 h-4" /> },
           { id: 'my_cart', label: 'My Cart', badge: scopedCartItems.length > 0 ? scopedCartItems.length : undefined, icon: <ShoppingCart className="w-4 h-4" /> },
-          { id: 'broadband_orders', label: 'Hardware Orders', badge: scopedCustomerOrders.length > 0 ? scopedCustomerOrders.length : undefined, icon: <ShoppingBag className="w-4 h-4" /> },
+          { id: 'broadband_orders', label: 'Orders', badge: (scopedCustomerOrders.length + scopedInquiries.filter(i => !i.linkedOrderId).length) > 0 ? (scopedCustomerOrders.length + scopedInquiries.filter(i => !i.linkedOrderId).length) : undefined, icon: <ShoppingBag className="w-4 h-4" /> },
           { id: 'my_profile', label: 'My Profile', icon: <User className="w-4 h-4" /> },
           { id: 'support_tickets', label: 'Support Tickets', badge: (scopedInquiries.length + ticketsList.length) > 0 ? (scopedInquiries.length + ticketsList.length) : undefined, icon: <HelpCircle className="w-4 h-4" /> },
           { id: 'portal_password', label: 'Security & Password', icon: <Lock className="w-4 h-4" /> }
@@ -1877,12 +1886,12 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
             </nav>
 
             {/* Quick Inquiries Pill */}
-            {inquiries.length > 0 && (
+            {scopedInquiries.length > 0 && (
               <div className="p-3 mx-2 my-2 rounded-xl bg-blue-50 border border-blue-200 text-xs">
                 <div className="flex items-center justify-between font-bold text-blue-900">
                   <span>Past Inquiries</span>
                   <span className="px-2 py-0.5 rounded-full bg-blue-200 text-blue-800 text-[10px]">
-                    {inquiries.length}
+                    {scopedInquiries.length}
                   </span>
                 </div>
                 <button
@@ -2054,15 +2063,17 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
                       <div className="p-4 rounded-2xl bg-white/5 border border-white/10 backdrop-blur-xs">
                         <div className="text-[11px] font-bold text-indigo-200 uppercase tracking-wider flex items-center gap-1.5">
                           <ShoppingCart className="w-3.5 h-3.5 text-indigo-300" />
-                          <span>Hardware Orders</span>
+                          <span>Orders &amp; Enquiries</span>
                         </div>
                         <div className="text-lg font-extrabold text-white mt-1">
-                          {scopedCustomerOrders.length} {scopedCustomerOrders.length === 1 ? 'Order' : 'Orders'}
+                          {scopedCustomerOrders.length + scopedInquiries.filter(i => !i.linkedOrderId).length} {(scopedCustomerOrders.length + scopedInquiries.filter(i => !i.linkedOrderId).length) === 1 ? 'Record' : 'Records'}
                         </div>
                         <div className="text-xs text-cyan-300 font-medium mt-1">
                           {scopedCustomerOrders.length > 0
                             ? `Latest: ${new Date(scopedCustomerOrders[0].createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`
-                            : 'No hardware orders yet'}
+                            : scopedInquiries.length > 0
+                            ? `${scopedInquiries.length} Submitted Enquir${scopedInquiries.length === 1 ? 'y' : 'ies'}`
+                            : 'No orders yet'}
                         </div>
                       </div>
 
@@ -2396,16 +2407,16 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
                   <div>
                     <h2 className="text-lg font-black text-slate-900 tracking-tight">
                       {effectiveScope === 'am-distributors'
-                        ? 'Wholesale Supply Orders & Delivery Challans'
+                        ? 'My Orders & Submitted Enquiries'
                         : effectiveScope === 'nexalus-innovations'
-                        ? 'Hardware & CCTV Equipment Orders'
+                        ? 'My Orders & Submitted Enquiries'
                         : 'My Broadband Plan Orders'}
                     </h2>
                     <p className="text-xs text-slate-500 mt-0.5">
                       {effectiveScope === 'am-distributors'
-                        ? 'Official B2B delivery challans and wholesale supply bookings with A.M. Distributors Chiplun.'
+                        ? 'Track your wholesale orders, submitted enquiries, delivery status, and official challans.'
                         : effectiveScope === 'nexalus-innovations'
-                        ? 'Hardware procurement, optical networking switches, and surveillance invoices.'
+                        ? 'Track your placed orders, submitted product/service enquiries, live status, and bills.'
                         : 'Track broadband reservations, technician scheduling, and download official Booking Slips.'}
                     </p>
                   </div>
@@ -2424,7 +2435,7 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
                   </Link>
                 </div>
 
-                {scopedCustomerOrders.length === 0 ? (
+                {scopedCustomerOrders.length === 0 && (!isChildCompany || scopedInquiries.filter(i => !i.linkedOrderId).length === 0) ? (
                   <div className="p-12 text-center rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
                     <div className={`w-12 h-12 rounded-2xl flex items-center justify-center mx-auto ${
                       effectiveScope === 'am-distributors'
@@ -2477,8 +2488,10 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
                     </Link>
                   </div>
                 ) : (
-                  <div className="overflow-x-auto rounded-xl border border-slate-200">
-                    <table className="w-full text-xs text-left">
+                  <>
+                    {scopedCustomerOrders.length > 0 && (
+                      <div className="overflow-x-auto rounded-xl border border-slate-200">
+                        <table className="w-full text-xs text-left">
                       <thead className="bg-slate-900 text-white uppercase text-[10px] font-bold">
                         <tr>
                           <th className="py-3 px-4">
@@ -2529,10 +2542,104 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
                                 {(order.paymentMethod || 'Online').replace(/_/g, ' ')}
                               </div>
                             </td>
-                            <td className="py-3.5 px-4 whitespace-nowrap">
-                              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200 capitalize">
-                                {(order.status || 'pending').replace(/_/g, ' ')}
-                              </span>
+                            <td className="py-3.5 px-4 min-w-[230px]">
+                              {(() => {
+                                const st = order.status || 'new';
+                                const isCancelled = st === 'cancelled';
+                                const speedTxt = (order.speed || '').toLowerCase();
+                                const provTxt = (order.providerName || '').toLowerCase();
+                                const pId = (order.planId || '').toLowerCase();
+                                const isBroadband =
+                                  effectiveScope === 'nexalus-llp' &&
+                                  (speedTxt.includes('mbps') ||
+                                    speedTxt.includes('gbps') ||
+                                    provTxt.includes('airtel') ||
+                                    provTxt.includes('bsnl') ||
+                                    provTxt.includes('railwire') ||
+                                    provTxt.includes('one broadband') ||
+                                    pId.startsWith('airtel') ||
+                                    pId.startsWith('bsnl') ||
+                                    pId.startsWith('railwire') ||
+                                    pId.startsWith('one-'));
+
+                                const stepRank =
+                                  st === 'delivered' || st === 'activated' || st === 'converted'
+                                    ? 3
+                                    : st === 'dispatched' || st === 'installation_scheduled'
+                                    ? 2
+                                    : st === 'processing' || st === 'confirmed' || st === 'site_survey'
+                                    ? 1
+                                    : 0;
+                                const steps = isBroadband
+                                  ? ['Booked', 'Processing', 'Scheduled', 'Activated']
+                                  : ['Placed', 'Processing', 'Dispatched', 'Delivered'];
+                                const displayStatusLabel = isBroadband
+                                  ? st === 'dispatched'
+                                    ? 'Technician Scheduled'
+                                    : st === 'delivered' || st === 'converted' || st === 'activated'
+                                    ? 'Activated'
+                                    : st.replace(/_/g, ' ')
+                                  : st.replace(/_/g, ' ');
+                                return (
+                                  <div className="space-y-1.5">
+                                    <span
+                                      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${
+                                        isCancelled
+                                          ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                          : stepRank === 3
+                                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                          : stepRank === 2
+                                          ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                          : stepRank === 1
+                                          ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                          : 'bg-blue-50 text-blue-700 border-blue-200'
+                                      }`}
+                                    >
+                                      {displayStatusLabel}
+                                    </span>
+
+                                    {!isCancelled && (
+                                      <div className="flex items-center gap-1 pt-0.5">
+                                        {steps.map((label, idx) => {
+                                          const done = idx <= stepRank;
+                                          return (
+                                            <React.Fragment key={label}>
+                                              <div className="flex items-center gap-1" title={label}>
+                                                <span
+                                                  className={`w-2 h-2 rounded-full ${
+                                                    done ? 'bg-emerald-500' : 'bg-slate-200'
+                                                  }`}
+                                                />
+                                                <span
+                                                  className={`text-[9px] font-bold ${
+                                                    done ? 'text-slate-800' : 'text-slate-400'
+                                                  }`}
+                                                >
+                                                  {label}
+                                                </span>
+                                              </div>
+                                              {idx < steps.length - 1 && (
+                                                <span
+                                                  className={`h-0.5 w-2 rounded ${
+                                                    idx < stepRank ? 'bg-emerald-400' : 'bg-slate-200'
+                                                  }`}
+                                                />
+                                              )}
+                                            </React.Fragment>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+
+                                    {order.adminRemarks && (
+                                      <div className="text-[10px] text-slate-700 bg-slate-50 border border-slate-200/80 rounded-lg px-2 py-1 leading-snug">
+                                        <span className="font-bold text-slate-900">Admin Remark: </span>
+                                        {order.adminRemarks}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })()}
                             </td>
                             <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-1.5">
                               {order.paymentStatus === 'paid' ? (
@@ -2541,10 +2648,10 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
                                     type="button"
                                     onClick={() => openDocModal(order, 'paid_receipt')}
                                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] shadow-sm transition-all cursor-pointer"
-                                    title="View & Download Official Paid Receipt"
+                                    title="View & Download Official Paid Bill"
                                   >
                                     <Receipt className="w-3.5 h-3.5 text-white" />
-                                    <span>Paid Receipt</span>
+                                    <span>View Bill</span>
                                   </button>
                                   <button
                                     type="button"
@@ -2561,7 +2668,7 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
                                   type="button"
                                   onClick={() => openDocModal(order, 'booking_slip')}
                                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] shadow-sm transition-all cursor-pointer"
-                                  title="Download Official Booking Confirmation Slip"
+                                  title="Download Official Order Bill / Booking Slip"
                                 >
                                   <FileText className="w-3.5 h-3.5 text-white" />
                                   <span>Booking Slip</span>
@@ -2572,7 +2679,82 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
                         ))}
                       </tbody>
                     </table>
-                  </div>
+                      </div>
+                    )}
+
+                    {isChildCompany && scopedInquiries.filter(i => !i.linkedOrderId).length > 0 && (
+                      <div className="space-y-3 pt-2">
+                        <div className="flex items-center justify-between">
+                          <h3 className="text-sm font-black text-slate-900">
+                            Submitted Product &amp; Service Enquiries ({scopedInquiries.filter(i => !i.linkedOrderId).length})
+                          </h3>
+                          <span className="text-[11px] text-slate-500">
+                            Live status synced with admin desk
+                          </span>
+                        </div>
+                        <div className="overflow-x-auto rounded-xl border border-slate-200">
+                          <table className="w-full text-xs text-left">
+                            <thead className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase text-slate-500">
+                              <tr>
+                                <th className="py-3 px-4">Date &amp; Ref</th>
+                                <th className="py-3 px-4">Product / Service</th>
+                                <th className="py-3 px-4">Location / Details</th>
+                                <th className="py-3 px-4">Status &amp; Remarks</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100 bg-white">
+                              {scopedInquiries
+                                .filter(i => !i.linkedOrderId)
+                                .map(inq => (
+                                  <tr key={inq.id} className="hover:bg-slate-50/70">
+                                    <td className="py-3 px-4 whitespace-nowrap">
+                                      <div className="font-bold text-slate-800">
+                                        {new Date(inq.createdAt).toLocaleDateString('en-IN', {
+                                          day: 'numeric',
+                                          month: 'short',
+                                          year: 'numeric'
+                                        })}
+                                      </div>
+                                      <div className="text-[10px] font-mono text-slate-400">{inq.id.slice(0, 12)}</div>
+                                    </td>
+                                    <td className="py-3 px-4">
+                                      <div className="font-bold text-slate-900">
+                                        {inq.productOrServiceName || 'Product / Service Enquiry'}
+                                      </div>
+                                      <div className="text-[10px] text-slate-500 uppercase">{inq.enquiryType}</div>
+                                    </td>
+                                    <td className="py-3 px-4">
+                                      <div className="text-slate-700 font-medium">{inq.location || '—'}</div>
+                                      <div className="text-[10px] text-slate-500 line-clamp-2 max-w-xs">{inq.message}</div>
+                                    </td>
+                                    <td className="py-3 px-4">
+                                      <span
+                                        className={`inline-flex px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase border ${
+                                          inq.status === 'delivered' || inq.status === 'closed'
+                                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                            : inq.status === 'dispatched'
+                                            ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                            : inq.status === 'processing' || inq.status === 'in_progress'
+                                            ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                            : 'bg-blue-50 text-blue-700 border-blue-200'
+                                        }`}
+                                      >
+                                        {inq.status.replace(/_/g, ' ')}
+                                      </span>
+                                      {inq.internalNotes && (
+                                        <div className="text-[10px] text-slate-600 mt-1">
+                                          Note: {inq.internalNotes}
+                                        </div>
+                                      )}
+                                    </td>
+                                  </tr>
+                                ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
               </div>
@@ -3945,7 +4127,7 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
           <div className="bg-white rounded-3xl max-w-xl w-full max-h-[85vh] overflow-y-auto shadow-2xl border border-slate-200 p-6 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <h3 className="text-base font-black text-slate-900">
-                Your Service Inquiries ({inquiries.length})
+                Your Service Inquiries ({scopedInquiries.length})
               </h3>
               <button
                 type="button"
@@ -3957,7 +4139,7 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
             </div>
 
             <div className="space-y-3">
-              {inquiries.map(item => (
+              {scopedInquiries.map(item => (
                 <div key={item.id} className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 text-xs">
                   <div className="flex items-center justify-between">
                     <span className="font-mono font-bold text-blue-700">{item.id}</span>

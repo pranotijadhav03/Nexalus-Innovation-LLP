@@ -48,6 +48,7 @@ import { AdminDashboardPage } from './pages/admin/AdminDashboardPage';
 import { AdminProductsPage } from './pages/admin/AdminProductsPage';
 import { AdminPlansPage } from './pages/admin/AdminPlansPage';
 import { AdminOrdersPage } from './pages/admin/AdminOrdersPage';
+import { AdminPurchasesPage } from './pages/admin/AdminPurchasesPage';
 import { AdminServicesPage } from './pages/admin/AdminServicesPage';
 import { AdminProjectsPage } from './pages/admin/AdminProjectsPage';
 import { AdminEnquiriesPage } from './pages/admin/AdminEnquiriesPage';
@@ -149,6 +150,7 @@ function App() {
               <Route path="products" element={<AdminProductsPage />} />
               <Route path="plans" element={<AdminPlansPage />} />
               <Route path="orders" element={<AdminOrdersPage />} />
+              <Route path="purchases" element={<AdminPurchasesPage />} />
               <Route path="services" element={<AdminServicesPage />} />
               <Route path="solutions" element={<Navigate to="/admin/services?tab=solutions" replace />} />
               <Route path="solution-requirements" element={<Navigate to="/admin/services?tab=solutions" replace />} />

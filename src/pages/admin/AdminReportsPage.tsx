@@ -1,269 +1,574 @@
-import React, { useState, useEffect } from 'react';
-import { useOutletContext } from 'react-router-dom';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useOutletContext, useSearchParams } from 'react-router-dom';
+import * as XLSX from 'xlsx';
 import { useAuth } from '../../context/AuthContext';
+import { AdminOutletContext } from '../../components/admin/AdminLayout';
 import {
-  getEnquiries,
-  getProducts,
-  getInternetPlans,
-  getBroadbandPlans,
-  getServices,
   getCachedEnquiries,
-  getCachedProducts,
-  getCachedInternetPlans,
-  getCachedBroadbandPlans,
-  getCachedServices
+  getCachedPlanOrders,
+  getCachedPurchases,
+  getEnquiries,
+  subscribeToPlanOrders,
+  subscribeToPurchases
 } from '../../firebase/services';
-import { Enquiry, Product, Service, BrandId } from '../../types';
-import { StatCard } from '../../components/admin/StatCard';
+import type { CompanyScopeId, Enquiry, PlanOrder, PurchaseRecord } from '../../types';
+import { Button } from '../../components/common/Button';
 import {
   BarChart3,
-  TrendingUp,
-  Inbox,
-  Shield,
-  Wifi,
+  Calendar,
+  Download,
+  MapPin,
   Package,
-  Building,
-  Truck
+  TrendingDown,
+  TrendingUp,
+  UserCheck
 } from 'lucide-react';
 
-export const AdminReportsPage: React.FC = () => {
-  const { isSuperAdmin } = useAuth();
-  const outletCtx = useOutletContext<{ activeBrandFilter?: BrandId | 'corporate' | 'all' }>();
-  const activeBrandFilter = outletCtx?.activeBrandFilter || 'all';
+type DatePreset = 'today' | 'month' | 'all' | 'custom';
+type ReportTab = 'day_wise' | 'item_wise' | 'route_wise' | 'executive_wise' | 'profit_loss';
 
-  const [enquiries, setEnquiries] = useState<Enquiry[]>(() =>
-    getCachedEnquiries(activeBrandFilter === 'all' || activeBrandFilter === 'corporate' ? undefined : activeBrandFilter)
-  );
-  const [products, setProducts] = useState<Product[]>(() =>
-    getCachedProducts(activeBrandFilter === 'all' || activeBrandFilter === 'corporate' ? undefined : activeBrandFilter)
-  );
-  const [totalPlansCount, setTotalPlansCount] = useState<number>(() => {
-    const bb = getCachedBroadbandPlans().filter(b => b.published !== false).length;
-    const net = getCachedInternetPlans().filter(n => n.published !== false).length;
-    return bb + net;
-  });
-  const [services, setServices] = useState<Service[]>(() =>
-    getCachedServices(activeBrandFilter === 'all' || activeBrandFilter === 'corporate' ? undefined : activeBrandFilter)
-  );
-  const [isLoading, setIsLoading] = useState(false);
+export const AdminReportsPage: React.FC = () => {
+  const { isAmAdmin, isInnovationsAdmin } = useAuth();
+  const outletCtx = useOutletContext<AdminOutletContext>();
+  const [searchParams] = useSearchParams();
+
+  const consoleParam = searchParams.get('console');
+  const activeCompany: CompanyScopeId =
+    isAmAdmin || consoleParam === 'am-distributors' || outletCtx?.activeConsole === 'am-distributors'
+      ? 'am-distributors'
+      : isInnovationsAdmin || consoleParam === 'nexalus-innovations' || outletCtx?.activeConsole === 'nexalus-innovations'
+      ? 'nexalus-innovations'
+      : 'nexalus-llp';
+
+  const companyLabel =
+    activeCompany === 'am-distributors'
+      ? 'A.M. Distributors Chiplun'
+      : activeCompany === 'nexalus-innovations'
+      ? 'Nexalus Innovations'
+      : 'Nexalus Innovations LLP (Parent)';
+
+  const [orders, setOrders] = useState<PlanOrder[]>(() => getCachedPlanOrders());
+  const [purchases, setPurchases] = useState<PurchaseRecord[]>(() => getCachedPurchases(activeCompany));
+  const [enquiries, setEnquiries] = useState<Enquiry[]>(() => getCachedEnquiries('all'));
+
+  const todayStr = new Date().toISOString().split('T')[0];
+  const monthStartStr = `${todayStr.slice(0, 7)}-01`;
+
+  const [datePreset, setDatePreset] = useState<DatePreset>('month');
+  const [fromDate, setFromDate] = useState<string>(monthStartStr);
+  const [toDate, setToDate] = useState<string>(todayStr);
+  const [activeTab, setActiveTab] = useState<ReportTab>('day_wise');
 
   useEffect(() => {
-    async function load() {
-      setIsLoading(true);
-      try {
-        const [e, p, netPlans, bbPlans, s] = await Promise.all([
-          getEnquiries(activeBrandFilter === 'all' || activeBrandFilter === 'corporate' ? undefined : activeBrandFilter),
-          getProducts(activeBrandFilter === 'all' || activeBrandFilter === 'corporate' ? undefined : activeBrandFilter),
-          getInternetPlans(),
-          getBroadbandPlans(),
-          getServices(activeBrandFilter === 'all' || activeBrandFilter === 'corporate' ? undefined : activeBrandFilter)
-        ]);
-        setEnquiries(e);
-        setProducts(p);
-        const publishedBb = bbPlans.filter(b => b.published !== false).length;
-        const publishedNet = netPlans.filter(n => n.published !== false).length;
-        setTotalPlansCount(publishedBb + publishedNet);
-        setServices(s);
-      } finally {
-        setIsLoading(false);
-      }
+    const unsubOrders = subscribeToPlanOrders(setOrders);
+    const unsubPurchases = subscribeToPurchases(setPurchases, activeCompany);
+    getEnquiries().then(setEnquiries).catch(() => {});
+    return () => {
+      unsubOrders();
+      unsubPurchases();
+    };
+  }, [activeCompany]);
+
+  const handlePresetChange = (preset: DatePreset) => {
+    setDatePreset(preset);
+    if (preset === 'today') {
+      setFromDate(todayStr);
+      setToDate(todayStr);
+    } else if (preset === 'month') {
+      setFromDate(monthStartStr);
+      setToDate(todayStr);
     }
-    load();
-  }, [activeBrandFilter]);
+  };
 
-  const totalEnquiries = enquiries.length;
-  const newEnquiries = enquiries.filter(e => e.status === 'new').length;
-  const inProgressEnquiries = enquiries.filter(e => e.status === 'in_progress').length;
-  const closedEnquiries = enquiries.filter(e => e.status === 'closed').length;
-  const conversionRate = totalEnquiries > 0 ? Math.round((closedEnquiries / totalEnquiries) * 100) : 0;
+  // Scope orders strictly to active department
+  const scopedOrders = useMemo(() => {
+    return orders.filter(order => {
+      if (order.status === 'cancelled') return false;
+      const comp = (order.companyId || '').trim();
+      const brand = (order.brandId || '').trim();
+      const speedTxt = (order.speed || '').toLowerCase();
+      const provTxt = (order.providerName || '').toLowerCase();
+      const pId = (order.planId || '').toLowerCase();
+      const isBroadbandPlan =
+        speedTxt.includes('mbps') ||
+        speedTxt.includes('gbps') ||
+        provTxt.includes('airtel') ||
+        provTxt.includes('bsnl') ||
+        provTxt.includes('railwire') ||
+        provTxt.includes('one broadband') ||
+        pId.startsWith('airtel') ||
+        pId.startsWith('bsnl') ||
+        pId.startsWith('railwire') ||
+        pId.startsWith('one-');
 
-  const nexalusInnovationsEnquiries = enquiries.filter(
-    e =>
-      e.websiteId === 'nexalus-innovations' ||
-      e.brandId === 'nexalus-innovations' ||
-      e.brandId === 'cp-plus' ||
-      e.brandId === 'one-broadband' ||
-      e.brandId === 'itti-networking'
-  ).length;
+      if (activeCompany === 'am-distributors') {
+        return !isBroadbandPlan && (comp === 'am-distributors' || comp === 'am' || brand === 'am-distributors');
+      }
+      if (activeCompany === 'nexalus-innovations') {
+        return !isBroadbandPlan && (comp === 'nexalus-innovations' || brand === 'nexalus-innovations');
+      }
+      if (isBroadbandPlan) return true;
+      return (
+        comp !== 'am-distributors' &&
+        comp !== 'am' &&
+        brand !== 'am-distributors' &&
+        comp !== 'nexalus-innovations' &&
+        brand !== 'nexalus-innovations'
+      );
+    });
+  }, [orders, activeCompany]);
 
-  const amDistributorsEnquiries = enquiries.filter(
-    e => e.websiteId === 'am-distributors' || e.brandId === 'am-distributors'
-  ).length;
+  const inDateRange = (isoDate?: string) => {
+    if (datePreset === 'all') return true;
+    const d = (isoDate || '').slice(0, 10);
+    if (!d) return false;
+    if (fromDate && d < fromDate) return false;
+    if (toDate && d > toDate) return false;
+    return true;
+  };
 
-  const corporateEnquiries = enquiries.filter(
-    e =>
-      e.websiteId === 'corporate' ||
-      (e.brandId as string) === 'general' ||
-      (e.brandId as string) === 'nexalus' ||
-      (e.brandId as string) === 'all' ||
-      !e.brandId
-  ).length;
+  const filteredOrders = useMemo(
+    () => scopedOrders.filter(o => inDateRange(o.createdAt)),
+    [scopedOrders, datePreset, fromDate, toDate]
+  );
+
+  const filteredPurchases = useMemo(
+    () => purchases.filter(p => inDateRange(p.purchaseDate || p.createdAt)),
+    [purchases, datePreset, fromDate, toDate]
+  );
+
+  // Projections: Today, Monthly, Filtered
+  const todaySales = useMemo(
+    () =>
+      scopedOrders
+        .filter(o => (o.createdAt || '').slice(0, 10) === todayStr)
+        .reduce((s, o) => s + (Number(o.price) || 0), 0),
+    [scopedOrders, todayStr]
+  );
+
+  const monthSales = useMemo(
+    () =>
+      scopedOrders
+        .filter(o => (o.createdAt || '').slice(0, 7) === todayStr.slice(0, 7))
+        .reduce((s, o) => s + (Number(o.price) || 0), 0),
+    [scopedOrders, todayStr]
+  );
+
+  const periodSales = useMemo(
+    () => filteredOrders.reduce((s, o) => s + (Number(o.price) || 0), 0),
+    [filteredOrders]
+  );
+
+  const periodPurchases = useMemo(
+    () => filteredPurchases.reduce((s, p) => s + (Number(p.totalAmount) || 0), 0),
+    [filteredPurchases]
+  );
+
+  const netProfit = periodSales - periodPurchases;
+  const profitMargin = periodSales > 0 ? Math.round((netProfit / periodSales) * 100) : 0;
+
+  // 1. Day-wise aggregation
+  const dayWiseRows = useMemo(() => {
+    const map = new Map<string, { date: string; count: number; sales: number; paid: number }>();
+    filteredOrders.forEach(o => {
+      const date = (o.createdAt || '').slice(0, 10) || 'Unknown';
+      const cur = map.get(date) || { date, count: 0, sales: 0, paid: 0 };
+      const amt = Number(o.price) || 0;
+      cur.count += 1;
+      cur.sales += amt;
+      if (o.paymentStatus === 'paid') cur.paid += amt;
+      map.set(date, cur);
+    });
+    return Array.from(map.values()).sort((a, b) => b.date.localeCompare(a.date));
+  }, [filteredOrders]);
+
+  // 2. Item-wise aggregation
+  const itemWiseRows = useMemo(() => {
+    const map = new Map<string, { itemName: string; units: number; ordersCount: number; revenue: number }>();
+    filteredOrders.forEach(o => {
+      if (Array.isArray(o.items) && o.items.length > 0) {
+        o.items.forEach(it => {
+          const key = it.planName || o.planName;
+          const cur = map.get(key) || { itemName: key, units: 0, ordersCount: 0, revenue: 0 };
+          cur.units += Number(it.quantity) || 1;
+          cur.ordersCount += 1;
+          cur.revenue += Number(it.totalPrice) || Number(it.unitPrice) || 0;
+          map.set(key, cur);
+        });
+      } else {
+        const key = o.planName || 'Selected Item';
+        const cur = map.get(key) || { itemName: key, units: 0, ordersCount: 0, revenue: 0 };
+        cur.units += Number(o.quantity) || 1;
+        cur.ordersCount += 1;
+        cur.revenue += Number(o.price) || 0;
+        map.set(key, cur);
+      }
+    });
+    return Array.from(map.values()).sort((a, b) => b.revenue - a.revenue);
+  }, [filteredOrders]);
+
+  // 3. Route / City-wise aggregation
+  const routeWiseRows = useMemo(() => {
+    const map = new Map<string, { route: string; ordersCount: number; revenue: number }>();
+    filteredOrders.forEach(o => {
+      const route = (o.city || 'Unspecified').trim();
+      const cur = map.get(route) || { route, ordersCount: 0, revenue: 0 };
+      cur.ordersCount += 1;
+      cur.revenue += Number(o.price) || 0;
+      map.set(route, cur);
+    });
+    return Array.from(map.values()).sort((a, b) => b.revenue - a.revenue);
+  }, [filteredOrders]);
+
+  // 4. Sales Executive / Engineer-wise aggregation
+  const executiveWiseRows = useMemo(() => {
+    const map = new Map<string, { executive: string; ordersCount: number; deliveredCount: number; revenue: number }>();
+    filteredOrders.forEach(o => {
+      const exec = (o.assignedEngineer || 'Unassigned').trim() || 'Unassigned';
+      const cur = map.get(exec) || { executive: exec, ordersCount: 0, deliveredCount: 0, revenue: 0 };
+      cur.ordersCount += 1;
+      if (['delivered', 'activated', 'converted'].includes(o.status)) {
+        cur.deliveredCount += 1;
+      }
+      cur.revenue += Number(o.price) || 0;
+      map.set(exec, cur);
+    });
+    return Array.from(map.values()).sort((a, b) => b.revenue - a.revenue);
+  }, [filteredOrders]);
+
+  const handleExportExcel = () => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(dayWiseRows), 'Day_Wise_Sales');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(itemWiseRows), 'Item_Wise_Sales');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(routeWiseRows), 'Route_Wise_Sales');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(executiveWiseRows), 'Executive_Wise_Sales');
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet([
+        {
+          Department: companyLabel,
+          Period: datePreset === 'all' ? 'All Time' : `${fromDate} to ${toDate}`,
+          'Total Sales (INR)': periodSales,
+          'Total Purchases (INR)': periodPurchases,
+          'Net Profit / Loss (INR)': netProfit,
+          'Margin %': `${profitMargin}%`,
+          'Total Orders': filteredOrders.length,
+          'Total Enquiries': enquiries.length
+        }
+      ]),
+      'Profit_Loss_Summary'
+    );
+    XLSX.writeFile(wb, `Reports_${activeCompany}_${todayStr}.xlsx`);
+  };
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      {/* Header & Date Filter Bar */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-blue-50 text-blue-700 border border-blue-200 mb-1.5">
+            {companyLabel}
+          </span>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-            Performance &amp; Analytics Reports
+            Sales Projections, Order Reports &amp; Profit / Loss
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Operational pipeline, enquiries breakdown, and brand performance metrics across Nexalus Innovations LLP.
+            Daily, monthly, and custom date-wise projections across items, routes, executives, purchases, and net P&amp;L.
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="text-xs px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 font-semibold border border-blue-200">
-            Active Scope: {activeBrandFilter === 'all' ? 'All Divisions' : activeBrandFilter.toUpperCase()}
-          </span>
-        </div>
+
+        <Button
+          variant="primary"
+          size="sm"
+          onClick={handleExportExcel}
+          icon={<Download className="w-4 h-4" />}
+        >
+          Export Report (.xlsx)
+        </Button>
       </div>
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          title="Total Inquiries Received"
-          value={totalEnquiries}
-          subtitle={`${newEnquiries} awaiting first response`}
-          icon={<Inbox className="w-5 h-5" />}
-          colorScheme="blue"
-        />
-        <StatCard
-          title="Resolution Rate"
-          value={`${conversionRate}%`}
-          subtitle={`${closedEnquiries} closed successfully`}
-          icon={<TrendingUp className="w-5 h-5" />}
-          colorScheme="emerald"
-        />
-        <StatCard
-          title={
-            activeBrandFilter === 'am-distributors'
-              ? 'Water & Dairy SKUs'
-              : activeBrandFilter === 'nexalus-innovations'
-              ? 'Hardware & CCTV Items'
-              : 'Active Products'
-          }
-          value={products.length}
-          subtitle="Catalog items online"
-          icon={<Package className="w-5 h-5" />}
-          colorScheme="amber"
-        />
-        {activeBrandFilter === 'nexalus-innovations' ? (
-          <StatCard
-            title="IT & Network Services"
-            value={services.length}
-            subtitle="CCTV, AMC & structured cabling"
-            icon={<Shield className="w-5 h-5" />}
-            colorScheme="teal"
-          />
-        ) : activeBrandFilter === 'am-distributors' ? (
-          <StatCard
-            title="Cold-Chain Routes"
-            value={services.length}
-            subtitle="Scheduled delivery logistics"
-            icon={<Truck className="w-5 h-5" />}
-            colorScheme="teal"
-          />
-        ) : (
-          <StatCard
-            title="Broadband Plans"
-            value={totalPlansCount}
-            subtitle="Symmetric high-speed tiers"
-            icon={<Wifi className="w-5 h-5" />}
-            colorScheme="teal"
-          />
+      {/* Date Preset & Custom Range Controls */}
+      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {([
+            { id: 'today', label: 'Daily (Today)' },
+            { id: 'month', label: 'Monthly (This Month)' },
+            { id: 'all', label: 'All Time' },
+            { id: 'custom', label: 'Custom Date Range' }
+          ] as { id: DatePreset; label: string }[]).map(p => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => handlePresetChange(p.id)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                datePreset === p.id
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+
+        {datePreset !== 'all' && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <Calendar className="w-4 h-4 text-slate-400" />
+            <input
+              type="date"
+              value={fromDate}
+              onChange={e => {
+                setDatePreset('custom');
+                setFromDate(e.target.value);
+              }}
+              className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 font-semibold text-slate-700"
+            />
+            <span className="text-slate-400 font-bold">to</span>
+            <input
+              type="date"
+              value={toDate}
+              onChange={e => {
+                setDatePreset('custom');
+                setToDate(e.target.value);
+              }}
+              className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 font-semibold text-slate-700"
+            />
+          </div>
         )}
       </div>
 
-      {/* Division or Pipeline Analysis */}
-      {activeBrandFilter === 'all' || activeBrandFilter === 'corporate' ? (
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs">
-          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-4">
-            <BarChart3 className="w-4 h-4 text-blue-600" />
-            Group Division Lead Distribution
-          </h3>
-          <div className="space-y-5 max-w-3xl">
-            <div>
-              <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
-                <span className="flex items-center gap-2 text-slate-700">
-                  <Shield className="w-3.5 h-3.5 text-blue-600" /> Nexalus Innovations (CCTV &amp; Network)
-                </span>
-                <span className="text-slate-900 font-bold">
-                  {nexalusInnovationsEnquiries} ({totalEnquiries > 0 ? Math.round((nexalusInnovationsEnquiries / totalEnquiries) * 100) : 0}%)
-                </span>
-              </div>
-              <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
-                <div
-                  className="bg-blue-600 h-full rounded-full transition-all duration-500"
-                  style={{
-                    width: `${totalEnquiries > 0 ? (nexalusInnovationsEnquiries / totalEnquiries) * 100 : 0}%`
-                  }}
-                />
-              </div>
-            </div>
+      {/* KPI Projection Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Today&apos;s Sales</div>
+          <div className="text-xl font-black text-slate-900 mt-1">₹{todaySales.toLocaleString('en-IN')}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">{todayStr}</div>
+        </div>
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Monthly Sales</div>
+          <div className="text-xl font-black text-blue-700 mt-1">₹{monthSales.toLocaleString('en-IN')}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Current month</div>
+        </div>
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Period Sales</div>
+          <div className="text-xl font-black text-slate-900 mt-1">₹{periodSales.toLocaleString('en-IN')}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">{filteredOrders.length} orders</div>
+        </div>
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Period Purchases</div>
+          <div className="text-xl font-black text-amber-700 mt-1">₹{periodPurchases.toLocaleString('en-IN')}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">{filteredPurchases.length} purchase bills</div>
+        </div>
+        <div
+          className={`p-4 rounded-2xl border shadow-xs ${
+            netProfit >= 0 ? 'bg-emerald-50 border-emerald-200' : 'bg-rose-50 border-rose-200'
+          }`}
+        >
+          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-600 flex items-center justify-between">
+            <span>Net Profit / Loss</span>
+            {netProfit >= 0 ? (
+              <TrendingUp className="w-4 h-4 text-emerald-600" />
+            ) : (
+              <TrendingDown className="w-4 h-4 text-rose-600" />
+            )}
+          </div>
+          <div className={`text-xl font-black mt-1 ${netProfit >= 0 ? 'text-emerald-800' : 'text-rose-800'}`}>
+            {netProfit >= 0 ? '+' : '-'}₹{Math.abs(netProfit).toLocaleString('en-IN')}
+          </div>
+          <div className="text-[11px] font-bold text-slate-600 mt-0.5">Margin: {profitMargin}%</div>
+        </div>
+      </div>
 
-            <div>
-              <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
-                <span className="flex items-center gap-2 text-slate-700">
-                  <Truck className="w-3.5 h-3.5 text-teal-600" /> A.M. Distributors Chiplun (Cold-Chain &amp; Logistics)
-                </span>
-                <span className="text-slate-900 font-bold">
-                  {amDistributorsEnquiries} ({totalEnquiries > 0 ? Math.round((amDistributorsEnquiries / totalEnquiries) * 100) : 0}%)
-                </span>
-              </div>
-              <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
-                <div
-                  className="bg-teal-600 h-full rounded-full transition-all duration-500"
-                  style={{
-                    width: `${totalEnquiries > 0 ? (amDistributorsEnquiries / totalEnquiries) * 100 : 0}%`
-                  }}
-                />
-              </div>
-            </div>
+      {/* Report Dimension Tabs */}
+      <div className="flex flex-wrap gap-2">
+        {([
+          { id: 'day_wise', label: 'Day-Wise Orders', icon: <BarChart3 className="w-3.5 h-3.5" /> },
+          { id: 'item_wise', label: 'Item-Wise Sales', icon: <Package className="w-3.5 h-3.5" /> },
+          { id: 'route_wise', label: 'Route / City-Wise', icon: <MapPin className="w-3.5 h-3.5" /> },
+          { id: 'executive_wise', label: 'Sales Executive-Wise', icon: <UserCheck className="w-3.5 h-3.5" /> },
+          { id: 'profit_loss', label: 'Profit & Loss (P&L)', icon: <TrendingUp className="w-3.5 h-3.5" /> }
+        ] as { id: ReportTab; label: string; icon: React.ReactNode }[]).map(tab => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveTab(tab.id)}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+              activeTab === tab.id
+                ? 'bg-slate-900 text-white border-slate-900'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            {tab.icon}
+            <span>{tab.label}</span>
+          </button>
+        ))}
+      </div>
 
-            <div>
-              <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
-                <span className="flex items-center gap-2 text-slate-700">
-                  <Building className="w-3.5 h-3.5 text-slate-700" /> Nexalus Innovations LLP Corporate Desk
-                </span>
-                <span className="text-slate-900 font-bold">
-                  {corporateEnquiries} ({totalEnquiries > 0 ? Math.round((corporateEnquiries / totalEnquiries) * 100) : 0}%)
-                </span>
+      {/* Report Tables */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        {activeTab === 'day_wise' && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase text-[10px] font-semibold">
+                <tr>
+                  <th className="py-3.5 px-4">Date</th>
+                  <th className="py-3.5 px-4">Orders</th>
+                  <th className="py-3.5 px-4">Paid Collected</th>
+                  <th className="py-3.5 px-4 text-right">Total Sales</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {dayWiseRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="p-8 text-center text-slate-500">
+                      No orders in selected date range.
+                    </td>
+                  </tr>
+                ) : (
+                  dayWiseRows.map(r => (
+                    <tr key={r.date} className="hover:bg-slate-50">
+                      <td className="py-3 px-4 font-bold text-slate-900">{r.date}</td>
+                      <td className="py-3 px-4">{r.count}</td>
+                      <td className="py-3 px-4 text-emerald-700 font-semibold">₹{r.paid.toLocaleString('en-IN')}</td>
+                      <td className="py-3 px-4 text-right font-black text-slate-900">₹{r.sales.toLocaleString('en-IN')}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {activeTab === 'item_wise' && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase text-[10px] font-semibold">
+                <tr>
+                  <th className="py-3.5 px-4">Product / Plan Name</th>
+                  <th className="py-3.5 px-4">Orders</th>
+                  <th className="py-3.5 px-4">Units Sold</th>
+                  <th className="py-3.5 px-4 text-right">Total Revenue</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {itemWiseRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="p-8 text-center text-slate-500">
+                      No item sales in selected date range.
+                    </td>
+                  </tr>
+                ) : (
+                  itemWiseRows.map(r => (
+                    <tr key={r.itemName} className="hover:bg-slate-50">
+                      <td className="py-3 px-4 font-bold text-slate-900">{r.itemName}</td>
+                      <td className="py-3 px-4">{r.ordersCount}</td>
+                      <td className="py-3 px-4 font-semibold">{r.units}</td>
+                      <td className="py-3 px-4 text-right font-black text-slate-900">₹{r.revenue.toLocaleString('en-IN')}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {activeTab === 'route_wise' && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase text-[10px] font-semibold">
+                <tr>
+                  <th className="py-3.5 px-4">Route / City</th>
+                  <th className="py-3.5 px-4">Orders</th>
+                  <th className="py-3.5 px-4 text-right">Total Sales</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {routeWiseRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={3} className="p-8 text-center text-slate-500">
+                      No route sales in selected date range.
+                    </td>
+                  </tr>
+                ) : (
+                  routeWiseRows.map(r => (
+                    <tr key={r.route} className="hover:bg-slate-50">
+                      <td className="py-3 px-4 font-bold text-slate-900">{r.route}</td>
+                      <td className="py-3 px-4">{r.ordersCount}</td>
+                      <td className="py-3 px-4 text-right font-black text-slate-900">₹{r.revenue.toLocaleString('en-IN')}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {activeTab === 'executive_wise' && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase text-[10px] font-semibold">
+                <tr>
+                  <th className="py-3.5 px-4">Sales Executive / Engineer</th>
+                  <th className="py-3.5 px-4">Assigned Orders</th>
+                  <th className="py-3.5 px-4">Delivered / Activated</th>
+                  <th className="py-3.5 px-4 text-right">Total Sales</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {executiveWiseRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="p-8 text-center text-slate-500">
+                      No executive data in selected date range.
+                    </td>
+                  </tr>
+                ) : (
+                  executiveWiseRows.map(r => (
+                    <tr key={r.executive} className="hover:bg-slate-50">
+                      <td className="py-3 px-4 font-bold text-slate-900">{r.executive}</td>
+                      <td className="py-3 px-4">{r.ordersCount}</td>
+                      <td className="py-3 px-4 text-emerald-700 font-semibold">{r.deliveredCount}</td>
+                      <td className="py-3 px-4 text-right font-black text-slate-900">₹{r.revenue.toLocaleString('en-IN')}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {activeTab === 'profit_loss' && (
+          <div className="p-6 space-y-4">
+            <h3 className="text-sm font-black text-slate-900">
+              Profit &amp; Loss Statement — {companyLabel}
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="p-4 rounded-xl border border-slate-200 bg-slate-50">
+                <div className="text-[11px] font-bold text-slate-500 uppercase">Total Sales Revenue</div>
+                <div className="text-2xl font-black text-slate-900 mt-1">₹{periodSales.toLocaleString('en-IN')}</div>
+                <div className="text-[11px] text-slate-500 mt-0.5">{filteredOrders.length} active orders</div>
               </div>
-              <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
-                <div
-                  className="bg-slate-700 h-full rounded-full transition-all duration-500"
-                  style={{
-                    width: `${totalEnquiries > 0 ? (corporateEnquiries / totalEnquiries) * 100 : 0}%`
-                  }}
-                />
+              <div className="p-4 rounded-xl border border-slate-200 bg-slate-50">
+                <div className="text-[11px] font-bold text-slate-500 uppercase">Total Purchase Cost</div>
+                <div className="text-2xl font-black text-amber-700 mt-1">₹{periodPurchases.toLocaleString('en-IN')}</div>
+                <div className="text-[11px] text-slate-500 mt-0.5">{filteredPurchases.length} purchase bills</div>
+              </div>
+              <div
+                className={`p-4 rounded-xl border ${
+                  netProfit >= 0 ? 'border-emerald-200 bg-emerald-50' : 'border-rose-200 bg-rose-50'
+                }`}
+              >
+                <div className="text-[11px] font-bold text-slate-600 uppercase">
+                  {netProfit >= 0 ? 'Net Profit' : 'Net Loss'}
+                </div>
+                <div className={`text-2xl font-black mt-1 ${netProfit >= 0 ? 'text-emerald-800' : 'text-rose-800'}`}>
+                  {netProfit >= 0 ? '+' : '-'}₹{Math.abs(netProfit).toLocaleString('en-IN')}
+                </div>
+                <div className="text-[11px] font-bold text-slate-600 mt-0.5">Profit Margin: {profitMargin}%</div>
               </div>
             </div>
           </div>
-        </div>
-      ) : (
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs">
-          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-4">
-            <BarChart3 className="w-4 h-4 text-blue-600" />
-            {activeBrandFilter === 'am-distributors' ? 'A.M. Distributors' : 'Nexalus Innovations'} Inquiries Pipeline
-          </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
-            <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200 text-center">
-              <span className="text-xs font-bold text-amber-800 uppercase tracking-wider block">New Inquiries</span>
-              <div className="text-2xl font-black text-amber-950 mt-1">{newEnquiries}</div>
-              <span className="text-[11px] text-amber-700 mt-1 block">Awaiting customer response</span>
-            </div>
-            <div className="p-4 rounded-xl bg-blue-50/70 border border-blue-200 text-center">
-              <span className="text-xs font-bold text-blue-800 uppercase tracking-wider block">In Progress</span>
-              <div className="text-2xl font-black text-blue-950 mt-1">{inProgressEnquiries}</div>
-              <span className="text-[11px] text-blue-700 mt-1 block">Active proposal or survey</span>
-            </div>
-            <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 text-center">
-              <span className="text-xs font-bold text-emerald-800 uppercase tracking-wider block">Closed / Converted</span>
-              <div className="text-2xl font-black text-emerald-950 mt-1">{closedEnquiries}</div>
-              <span className="text-[11px] text-emerald-700 mt-1 block">Completed work orders</span>
-            </div>
-          </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 };

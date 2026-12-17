@@ -585,22 +585,40 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ companyScope = 'corp
                     fallbackImage;
                   const cartItem = cartItems.find(i => i.planId === product.id);
                   const stockQty = product.stockQuantity !== undefined ? product.stockQuantity : 15;
+                  const lowThresh = product.lowStockThreshold !== undefined ? product.lowStockThreshold : 5;
+                  const isOutOfStock = stockQty <= 0 || product.availability === 'out_of_stock';
+                  const isLowStock = !isOutOfStock && stockQty <= lowThresh;
 
                   return (
                     <div
                       key={product.id}
                       className="group bg-white rounded-2xl border border-slate-200/90 shadow-xs hover:shadow-xl hover:border-slate-300 transition-all duration-300 flex flex-col justify-between overflow-hidden p-4 sm:p-5 relative"
                     >
-                      {/* Top Row: Amber Badge */}
+                      {/* Top Row: Category Badge + Stock Availability Badge */}
                       <div className="flex items-center justify-between gap-2 mb-2">
                         <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 tracking-wide">
                           {badge}
                         </span>
-                        {product.modelNumber && (
-                          <span className="text-[11px] font-mono text-slate-400 truncate max-w-[120px]">
-                            {product.modelNumber}
-                          </span>
-                        )}
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                            isOutOfStock
+                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                              : isLowStock
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          }`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              isOutOfStock ? 'bg-rose-500' : isLowStock ? 'bg-amber-500' : 'bg-emerald-500'
+                            }`}
+                          />
+                          {isOutOfStock
+                            ? 'No Stock'
+                            : isLowStock
+                            ? `Low Stock (${stockQty})`
+                            : 'High Stock'}
+                        </span>
                       </div>
 
                       {/* Product Image Box (Centered, white background, smooth zoom on hover) */}
@@ -707,8 +725,9 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ companyScope = 'corp
                           <button
                             type="button"
                             onClick={(e) => handleAddToCart(e, product)}
-                            title="Add to Cart"
-                            className="w-9 h-9 rounded-xl border border-slate-200 text-slate-700 hover:text-blue-600 hover:bg-blue-50 hover:border-blue-300 transition-all cursor-pointer flex items-center justify-center shrink-0 active:scale-95"
+                            disabled={isOutOfStock}
+                            title={isOutOfStock ? 'Out of Stock — Click Enquire Now for Pre-Order' : 'Add to Cart'}
+                            className="w-9 h-9 rounded-xl border border-slate-200 text-slate-700 hover:text-blue-600 hover:bg-blue-50 hover:border-blue-300 transition-all cursor-pointer flex items-center justify-center shrink-0 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-white disabled:hover:text-slate-700"
                           >
                             <ShoppingCart className="w-4 h-4" />
                           </button>

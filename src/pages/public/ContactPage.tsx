@@ -2,10 +2,21 @@ import React, { useState } from 'react';
 import { Mail, Phone, MapPin, Send, Cpu, Truck, Building, CheckCircle2, Clock, ExternalLink } from 'lucide-react';
 import { Input, TextArea, Select } from '../../components/common/Input';
 import { Button } from '../../components/common/Button';
+import { DynamicServiceFields, useDynamicFormOptions } from '../../components/common/DynamicServiceFields';
 import { submitEnquiry } from '../../firebase/services';
 import { useToast } from '../../context/ToastContext';
 
+const DEFAULT_PARENT_OPTIONS = [
+  { value: 'general', label: 'Nexalus Innovations LLP (General Inquiry)' },
+  { value: 'cctv', label: 'Commercial CCTV Surveillance & Security Setup' },
+  { value: 'fiber', label: 'High-Speed Optical Fiber Internet' },
+  { value: 'networking', label: 'Enterprise IT Networking & Server Infrastructure' },
+  { value: 'amc', label: 'Annual Maintenance Contract (AMC)' }
+];
+
 export const ContactPage: React.FC = () => {
+  const { options: scopeOptions } = useDynamicFormOptions('general', DEFAULT_PARENT_OPTIONS);
+  const [customValues, setCustomValues] = useState<Record<string, string>>({});
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -39,6 +50,18 @@ export const ContactPage: React.FC = () => {
         ? 'Nexalus Innovations'
         : 'Nexalus Innovations LLP';
 
+      const selectedOpt = scopeOptions.find(o => o.value === division) || scopeOptions[0];
+      const customSummary = (selectedOpt?.service?.enquiryFields || [])
+        .map(f => {
+          const val = String(customValues[f.id] || '').trim();
+          return val ? `${f.label}: ${val}` : '';
+        })
+        .filter(Boolean)
+        .join(' | ');
+      const fullMessage = [customSummary, message || 'Corporate enquiry through contact page.']
+        .filter(Boolean)
+        .join('\n');
+
       const res = await submitEnquiry({
         customerName: name,
         phone,
@@ -48,10 +71,12 @@ export const ContactPage: React.FC = () => {
         websiteName: effectiveWebsiteName,
         sourcePage: 'Corporate Parent Contact Page',
         enquiryType: 'general',
+        productOrServiceName: selectedOpt?.label,
         location: location || 'Not specified',
         pincode: pincode || undefined,
-        message: message || 'Corporate enquiry through contact page.'
+        message: fullMessage
       });
+      setCustomValues({});
 
       setSubmittedId(res.id);
       success('Enquiry Registered Successfully', res.message);
@@ -230,15 +255,15 @@ export const ContactPage: React.FC = () => {
                       label="Service Requirement"
                       value={division}
                       onChange={e => setDivision(e.target.value)}
-                      options={[
-                        { value: 'general', label: 'Nexalus Innovations LLP (General Inquiry)' },
-                        { value: 'cctv', label: 'Commercial CCTV Surveillance & Security Setup' },
-                        { value: 'fiber', label: 'High-Speed Optical Fiber Internet' },
-                        { value: 'networking', label: 'Enterprise IT Networking & Server Infrastructure' },
-                        { value: 'amc', label: 'Annual Maintenance Contract (AMC)' }
-                      ]}
+                      options={scopeOptions.map(o => ({ value: o.value, label: o.label }))}
                     />
                   </div>
+
+                  <DynamicServiceFields
+                    fields={(scopeOptions.find(o => o.value === division) || scopeOptions[0])?.service?.enquiryFields}
+                    values={customValues}
+                    onChange={(fieldId, val) => setCustomValues(prev => ({ ...prev, [fieldId]: val }))}
+                  />
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div className="sm:col-span-2">

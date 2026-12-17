@@ -43,6 +43,8 @@ import {
   ServiceArea,
   FAQ,
   AdminUser,
+  PurchaseItem,
+  PurchaseRecord,
   UserRole,
   AuditLog,
   SiteBanner,
@@ -93,7 +95,8 @@ const STORAGE_KEYS = {
   AUDIT_LOGS: DATA_VERSION + 'nexalus_store_audit_logs',
   SEO: DATA_VERSION + 'nexalus_store_seo',
   TEAM: DATA_VERSION + 'nexalus_store_team',
-  RECEIPT_SETTINGS: DATA_VERSION + 'nexalus_store_receipt_settings'
+  RECEIPT_SETTINGS: DATA_VERSION + 'nexalus_store_receipt_settings',
+  PURCHASES: DATA_VERSION + 'nexalus_store_purchases'
 };
 
 
@@ -2224,13 +2227,20 @@ export async function submitPlanOrder(
     id,
     paymentStatus: orderData.paymentStatus || 'pending',
     status: orderData.status || 'new',
+    statusHistory: [
+      {
+        status: orderData.status || 'new',
+        remark: 'Order placed',
+        updatedAt: now
+      }
+    ],
     createdAt: now,
     updatedAt: now
   };
 
   if (isFirebaseConfigured && db) {
     try {
-      await withTimeout(setDoc(doc(db, 'plan_orders', id), newOrder), 8000);
+      await withTimeout(setDoc(doc(db, 'plan_orders', id), cleanFirestoreData(newOrder)), 8000);
     } catch (e) {
       console.warn('Firestore submitPlanOrder error:', e);
     }
@@ -2558,15 +2568,33 @@ export async function updatePlanOrder(
   if (idx === -1) return null;
 
   const now = new Date().toISOString();
+  const prevOrder = orders[idx];
+  const nextStatus = updates.status || prevOrder.status;
+  const statusChanged = updates.status && updates.status !== prevOrder.status;
+  const remarkChanged = updates.adminRemarks !== undefined && updates.adminRemarks !== prevOrder.adminRemarks;
+  const existingHistory = Array.isArray(prevOrder.statusHistory) ? prevOrder.statusHistory : [];
+  const nextHistory =
+    statusChanged || remarkChanged
+      ? [
+          ...existingHistory,
+          {
+            status: nextStatus,
+            remark: updates.adminRemarks !== undefined ? updates.adminRemarks : prevOrder.adminRemarks,
+            updatedAt: now
+          }
+        ]
+      : existingHistory;
+
   const updated: PlanOrder = {
-    ...orders[idx],
+    ...prevOrder,
     ...updates,
+    statusHistory: nextHistory,
     updatedAt: now
   };
 
   if (isFirebaseConfigured && db) {
     try {
-      await withTimeout(setDoc(doc(db, 'plan_orders', orderId), updated, { merge: true }), 4000);
+      await withTimeout(setDoc(doc(db, 'plan_orders', orderId), cleanFirestoreData(updated), { merge: true }), 4000);
     } catch (e) {
       console.warn('Firestore updatePlanOrder error:', e);
     }
@@ -2576,6 +2604,23 @@ export async function updatePlanOrder(
   orders[idx] = updated;
   setLocalItem(STORAGE_KEYS.PLAN_ORDERS, orders);
   window.dispatchEvent(new CustomEvent('nexalus_plan_orders_updated', { detail: orders }));
+
+  // Sync status back to linked enquiry if this order was promoted from an enquiry
+  if (updated.enquiryId && statusChanged) {
+    try {
+      const enqs = getCachedEnquiries('all');
+      const linked = enqs.find(e => e.id === updated.enquiryId);
+      if (linked) {
+        const mappedEnqStatus: EnquiryStatus =
+          nextStatus === 'processing' || nextStatus === 'dispatched' || nextStatus === 'delivered'
+            ? nextStatus
+            : nextStatus === 'cancelled'
+            ? 'closed'
+            : linked.status;
+        await updateEnquiryStatus(linked, mappedEnqStatus, updated.adminRemarks ?? linked.internalNotes, linked.assignedTo, updated.id);
+      }
+    } catch {}
+  }
 
   // Auto-restore stock if an order gets cancelled
   if (updates.status === 'cancelled' && prevStatus !== 'cancelled' && updated.planId) {
@@ -3025,29 +3070,129 @@ export async function updateEnquiryStatus(
   current: Enquiry,
   status: EnquiryStatus,
   internalNotes?: string,
-  assignedTo?: string
+  assignedTo?: string,
+  linkedOrderId?: string
 ): Promise<Enquiry> {
   const changes = {
     status,
     ...(internalNotes !== undefined && { internalNotes }),
     ...(assignedTo !== undefined && { assignedTo }),
+    ...(linkedOrderId !== undefined && { linkedOrderId }),
     updatedAt: new Date().toISOString()
   };
   const updated = { ...current, ...changes };
 
-  if (isFirebaseConfigured) {
-    if (!db) throw new Error('Firestore is unavailable.');
-    await updateDoc(doc(db, 'enquiries', current.id), changes);
+  if (isFirebaseConfigured && db) {
+    try {
+      await updateDoc(doc(db, 'enquiries', current.id), cleanFirestoreData(changes));
+    } catch (e) {
+      console.warn('Firestore updateEnquiryStatus warning:', e);
+    }
   }
 
   const enquiries = getLocalItem<Enquiry[]>(STORAGE_KEYS.ENQUIRIES, initialEnquiries);
   setLocalItem(STORAGE_KEYS.ENQUIRIES, enquiries.map(entry => entry.id === current.id ? { ...entry, ...changes } : entry));
+  try {
+    window.dispatchEvent(new CustomEvent('nexalus_data_update', { detail: { key: STORAGE_KEYS.ENQUIRIES } }));
+  } catch {}
   void addAuditLog(
     'UPDATE_ENQUIRY',
     `Updated enquiry #${current.id} status to '${status}'`,
     updated.brandId === 'general' ? undefined : updated.brandId
   );
   return updated;
+}
+
+export async function promoteEnquiryToOrder(
+  enquiry: Enquiry,
+  targetStatus: 'processing' | 'dispatched' | 'delivered',
+  companyScope: 'nexalus-innovations' | 'am-distributors',
+  remark?: string
+): Promise<{ order: PlanOrder; enquiry: Enquiry }> {
+  const existingOrders = getCachedPlanOrders();
+  const existingOrder =
+    (enquiry.linkedOrderId && existingOrders.find(o => o.id === enquiry.linkedOrderId)) ||
+    existingOrders.find(o => o.enquiryId === enquiry.id);
+
+  if (existingOrder) {
+    const updatedOrder = await updatePlanOrder(existingOrder.id, {
+      status: targetStatus,
+      ...(remark !== undefined ? { adminRemarks: remark } : {})
+    });
+    const updatedEnq = await updateEnquiryStatus(
+      enquiry,
+      targetStatus,
+      remark,
+      enquiry.assignedTo,
+      existingOrder.id
+    );
+    return { order: updatedOrder || existingOrder, enquiry: updatedEnq };
+  }
+
+  // Try matching product price from catalog if productOrServiceName matches
+  const allProds = getCachedProducts();
+  const targetName = (enquiry.productOrServiceName || '').trim().toLowerCase();
+  const matchedProd = targetName
+    ? allProds.find(p => p.name.trim().toLowerCase() === targetName || targetName.includes(p.name.trim().toLowerCase()))
+    : undefined;
+
+  const id = 'ORD-PLN-' + Math.floor(100000 + Math.random() * 900000);
+  const now = new Date().toISOString();
+  const isAm = companyScope === 'am-distributors';
+  const newOrder: PlanOrder = {
+    id,
+    enquiryId: enquiry.id,
+    planId: enquiry.productOrServiceId || matchedProd?.id || 'prod-enquiry',
+    planName: enquiry.productOrServiceName || 'Enquiry Order',
+    providerName: isAm ? 'A.M. Distributors' : 'Nexalus Innovations',
+    speed: matchedProd?.categoryName || (isAm ? 'Wholesale Supply' : 'Commercial Hardware / Service'),
+    price: matchedProd?.price || 0,
+    quantity: 1,
+    unitPrice: matchedProd?.price || 0,
+    billingPeriod: 'Standard Order',
+    brandId: companyScope,
+    companyId: companyScope,
+    customerName: enquiry.customerName,
+    phone: enquiry.phone,
+    email: enquiry.email,
+    address: enquiry.location || (isAm ? 'Chiplun' : 'Sangli'),
+    city: enquiry.location || (isAm ? 'Chiplun' : 'Sangli'),
+    pincode: enquiry.pincode || (isAm ? '415605' : '416416'),
+    preferredSlot: isAm ? 'Direct Depot Dispatch' : 'Next Working Day Delivery',
+    paymentMethod: 'pay_on_installation',
+    paymentStatus: 'pending',
+    status: targetStatus,
+    adminRemarks: remark || enquiry.internalNotes || '',
+    statusHistory: [
+      { status: 'new', remark: 'Enquiry received', updatedAt: enquiry.createdAt || now },
+      { status: targetStatus, remark: remark || 'Moved to order processing', updatedAt: now }
+    ],
+    notes: enquiry.message,
+    createdAt: now,
+    updatedAt: now
+  };
+
+  if (isFirebaseConfigured && db) {
+    try {
+      await withTimeout(setDoc(doc(db, 'plan_orders', id), cleanFirestoreData(newOrder)), 5000);
+    } catch (e) {
+      console.warn('Firestore promoteEnquiryToOrder warning:', e);
+    }
+  }
+
+  const updatedOrders = [newOrder, ...existingOrders];
+  setLocalItem(STORAGE_KEYS.PLAN_ORDERS, updatedOrders);
+  window.dispatchEvent(new CustomEvent('nexalus_plan_orders_updated', { detail: updatedOrders }));
+
+  const updatedEnq = await updateEnquiryStatus(
+    enquiry,
+    targetStatus,
+    remark ?? enquiry.internalNotes,
+    enquiry.assignedTo,
+    id
+  );
+
+  return { order: newOrder, enquiry: updatedEnq };
 }
 
 export async function deleteEnquiry(target: Enquiry): Promise<void> {
@@ -4193,11 +4338,11 @@ export async function linkCustomerToCompany(
   customAddress?: CustomerDeliveryAddress,
   baseUser?: AdminUser
 ): Promise<AdminUser> {
-  const users = await getUsers();
-  let user = users.find(u => u.uid === uid || ((u as any).id === uid)) || baseUser;
+  const cachedUsers = getCachedUsers();
+  let user = baseUser || cachedUsers.find(u => u.uid === uid || ((u as any).id === uid));
   if ((!user || !user.email) && isFirebaseConfigured && db) {
     try {
-      const snap = await getDoc(doc(db, 'users', uid));
+      const snap = await withTimeout(getDoc(doc(db, 'users', uid)), 1200);
       if (snap.exists()) {
         user = { ...(user || {}), ...snap.data(), uid } as AdminUser;
       }
@@ -4268,7 +4413,7 @@ export async function linkCustomerToCompany(
 
   // Update local storage cache
   let matched = false;
-  const updatedUsers = users.map(u => {
+  const updatedUsers = cachedUsers.map(u => {
     if (u.uid === uid || (u as any).id === uid || (user?.email && u.email?.toLowerCase() === user.email?.toLowerCase())) {
       matched = true;
       return updatedUser;
@@ -5054,4 +5199,174 @@ export async function updateReceiptSettings(
   await addAuditLog('UPDATE_SETTINGS', `Updated official receipt and booking slip template contents (${companyId || 'nexalus-llp'})`, (companyId === 'am-distributors' || companyId === 'am' ? 'am-distributors' : 'nexalus-innovations'));
   window.dispatchEvent(new CustomEvent('nexalus_data_update', { detail: { key: 'receipt_settings', companyId } }));
   return updated;
+}
+
+// ==========================================
+// VYAPAR-STYLE PURCHASES & STOCK-IN (DEPARTMENT SCOPED)
+// ==========================================
+export function getCachedPurchases(companyId?: CompanyScopeId): PurchaseRecord[] {
+  const all = getLocalItem<PurchaseRecord[]>(STORAGE_KEYS.PURCHASES, []);
+  const list = Array.isArray(all) ? all : [];
+  const sorted = [...list].sort(
+    (a, b) => new Date(b.purchaseDate || b.createdAt).getTime() - new Date(a.purchaseDate || a.createdAt).getTime()
+  );
+  return companyId ? sorted.filter(p => p.companyId === companyId) : sorted;
+}
+
+export async function getPurchases(companyId?: CompanyScopeId): Promise<PurchaseRecord[]> {
+  if (isFirebaseConfigured && db) {
+    try {
+      const snap = await withTimeout(getDocs(collection(db, 'purchases')), 3500);
+      const remote: PurchaseRecord[] = [];
+      snap.forEach(d => remote.push({ ...(d.data() as PurchaseRecord), id: d.id }));
+      const local = getCachedPurchases();
+      const map = new Map<string, PurchaseRecord>();
+      local.forEach(p => map.set(p.id, p));
+      remote.forEach(p => map.set(p.id, p));
+      const merged = Array.from(map.values()).sort(
+        (a, b) => new Date(b.purchaseDate || b.createdAt).getTime() - new Date(a.purchaseDate || a.createdAt).getTime()
+      );
+      setLocalItem(STORAGE_KEYS.PURCHASES, merged, false);
+      return companyId ? merged.filter(p => p.companyId === companyId) : merged;
+    } catch (e) {
+      console.warn('Firestore getPurchases fallback to cache:', e);
+    }
+  }
+  return getCachedPurchases(companyId);
+}
+
+export function subscribeToPurchases(
+  callback: (purchases: PurchaseRecord[]) => void,
+  companyId?: CompanyScopeId
+): () => void {
+  callback(getCachedPurchases(companyId));
+
+  const handleUpdate = (e?: any) => {
+    const key = e?.detail?.key;
+    if (!key || key === STORAGE_KEYS.PURCHASES) {
+      callback(getCachedPurchases(companyId));
+    }
+  };
+  window.addEventListener('nexalus_data_update', handleUpdate);
+
+  let unsubFirestore: (() => void) | null = null;
+  if (isFirebaseConfigured && db) {
+    try {
+      unsubFirestore = onSnapshot(
+        collection(db, 'purchases'),
+        snap => {
+          const remote: PurchaseRecord[] = [];
+          snap.forEach(d => remote.push({ ...(d.data() as PurchaseRecord), id: d.id }));
+          const local = getCachedPurchases();
+          const map = new Map<string, PurchaseRecord>();
+          local.forEach(p => map.set(p.id, p));
+          remote.forEach(p => map.set(p.id, p));
+          const merged = Array.from(map.values()).sort(
+            (a, b) => new Date(b.purchaseDate || b.createdAt).getTime() - new Date(a.purchaseDate || a.createdAt).getTime()
+          );
+          setLocalItem(STORAGE_KEYS.PURCHASES, merged, false);
+          callback(companyId ? merged.filter(p => p.companyId === companyId) : merged);
+        },
+        err => console.warn('Firestore purchases onSnapshot warning:', err)
+      );
+    } catch {}
+  }
+
+  return () => {
+    window.removeEventListener('nexalus_data_update', handleUpdate);
+    if (unsubFirestore) unsubFirestore();
+  };
+}
+
+export async function createPurchase(
+  data: Omit<PurchaseRecord, 'id' | 'createdAt' | 'updatedAt' | 'stockUpdated'>
+): Promise<{ purchase: PurchaseRecord; updatedProductsCount: number }> {
+  const id = 'PUR-' + Math.floor(100000 + Math.random() * 900000);
+  const now = new Date().toISOString();
+
+  // Auto-increment stock for matching products in the target department
+  let updatedProductsCount = 0;
+  try {
+    const allProducts = await getProducts(undefined, false);
+    const scopeProds = allProducts.filter(p => {
+      if (data.companyId === 'am-distributors') {
+        return p.id.startsWith('prod-am') || p.brandId === 'am-distributors' || p.companyId === 'am' || p.companyId === 'am-distributors';
+      }
+      if (data.companyId === 'nexalus-innovations') {
+        return (p.id.startsWith('prod-nexalus-') && !p.id.includes('llp')) || p.brandId === 'nexalus-innovations' || p.companyId === 'nexalus-innovations';
+      }
+      return p.id.includes('nexalus-llp') || p.companyId === 'nexalus-llp';
+    });
+
+    for (const item of data.items) {
+      const qtyToAdd = Math.max(0, Number(item.quantity) || 0);
+      if (qtyToAdd <= 0) continue;
+
+      const itemNameLower = (item.itemName || '').trim().toLowerCase();
+      const itemSkuLower = (item.sku || '').trim().toLowerCase();
+      const matched =
+        (item.productId && scopeProds.find(p => p.id === item.productId)) ||
+        scopeProds.find(p => itemSkuLower && (p.modelNumber || '').trim().toLowerCase() === itemSkuLower) ||
+        scopeProds.find(p => itemNameLower && p.name.trim().toLowerCase() === itemNameLower) ||
+        scopeProds.find(p => itemNameLower && p.name.trim().toLowerCase().includes(itemNameLower));
+
+      if (matched) {
+        const curQty = matched.stockQuantity !== undefined ? matched.stockQuantity : 25;
+        const nextQty = curQty + qtyToAdd;
+        await updateProduct(matched.id, {
+          stockQuantity: nextQty,
+          availability: nextQty > 0 && matched.availability === 'out_of_stock' ? 'in_stock' : matched.availability
+        });
+        item.productId = matched.id;
+        updatedProductsCount++;
+      }
+    }
+  } catch (stockErr) {
+    console.warn('Auto stock-in warning during createPurchase:', stockErr);
+  }
+
+  const purchase: PurchaseRecord = {
+    ...data,
+    id,
+    stockUpdated: updatedProductsCount > 0,
+    createdAt: now,
+    updatedAt: now
+  };
+
+  if (isFirebaseConfigured && db) {
+    try {
+      await withTimeout(setDoc(doc(db, 'purchases', id), cleanFirestoreData(purchase)), 5000);
+    } catch (e) {
+      console.warn('Firestore createPurchase warning, saved locally:', e);
+    }
+  }
+
+  const existing = getCachedPurchases();
+  setLocalItem(STORAGE_KEYS.PURCHASES, [purchase, ...existing]);
+  try {
+    window.dispatchEvent(new CustomEvent('nexalus_data_update', { detail: { key: STORAGE_KEYS.PURCHASES } }));
+  } catch {}
+
+  await addAuditLog(
+    'PURCHASE_RECORDED',
+    `Recorded purchase bill #${purchase.billNumber} from ${purchase.supplierName} (₹${purchase.totalAmount}) — ${updatedProductsCount} product stock(s) updated.`,
+    data.companyId === 'am-distributors' ? 'am-distributors' : data.companyId === 'nexalus-innovations' ? 'nexalus-innovations' : 'general'
+  );
+
+  return { purchase, updatedProductsCount };
+}
+
+export async function deletePurchase(purchaseId: string): Promise<void> {
+  if (isFirebaseConfigured && db) {
+    try {
+      await withTimeout(deleteDoc(doc(db, 'purchases', purchaseId)), 4000);
+    } catch (e) {
+      console.warn('Firestore deletePurchase warning:', e);
+    }
+  }
+  const existing = getCachedPurchases().filter(p => p.id !== purchaseId);
+  setLocalItem(STORAGE_KEYS.PURCHASES, existing);
+  try {
+    window.dispatchEvent(new CustomEvent('nexalus_data_update', { detail: { key: STORAGE_KEYS.PURCHASES } }));
+  } catch {}
 }
