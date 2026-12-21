@@ -117,7 +117,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               associatedCompanies: data.associatedCompanies || (data.primaryCompany ? [data.primaryCompany] : ['nexalus-llp']),
               companyProfiles: data.companyProfiles || {},
               createdAt: data.createdAt || new Date().toISOString(),
-              lastLogin: data.lastLogin
+              lastLogin: data.lastLogin,
+              accountType: data.accountType,
+              retailerStatus: data.retailerStatus,
+              businessName: data.businessName,
+              gstin: data.gstin,
+              city: data.city
             };
           }
         }

@@ -1,11 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useOutletContext, useSearchParams } from 'react-router-dom';
 import * as XLSX from 'xlsx';
+import * as pdfjsLib from 'pdfjs-dist';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { AdminOutletContext } from '../../components/admin/AdminLayout';
 import {
   createPurchase,
+  createProduct,
   deletePurchase,
   getCachedProducts,
   getCachedPurchases,
@@ -66,6 +70,7 @@ export const AdminPurchasesPage: React.FC = () => {
   const [paymentStatus, setPaymentStatus] = useState<'paid' | 'pending' | 'partial'>('paid');
   const [paymentMode, setPaymentMode] = useState<'cash' | 'bank_transfer' | 'upi' | 'credit'>('bank_transfer');
   const [notes, setNotes] = useState('');
+  const [itemImages, setItemImages] = useState<Record<number, string>>({});
   const [items, setItems] = useState<PurchaseItem[]>([
     { itemName: '', sku: '', quantity: 1, unitCost: 0, taxPercent: 18, totalCost: 0 }
   ]);
@@ -190,7 +195,7 @@ export const AdminPurchasesPage: React.FC = () => {
     }
   };
 
-  const handlePdfUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
@@ -209,7 +214,58 @@ export const AdminPurchasesPage: React.FC = () => {
     } else {
       setAttachmentDataUrl('');
     }
-    success('PDF Attached', `${file.name} attached to this purchase bill.`);
+
+    try {
+      const buffer = await file.arrayBuffer();
+      const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+      const extractedLines: string[] = [];
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const page = await pdf.getPage(i);
+        const content = await page.getTextContent();
+        const rowsByY = new Map<number, string[]>();
+        for (const it of content.items as any[]) {
+          if (!it.str || !it.str.trim()) continue;
+          const y = Math.round((it.transform?.[5] || 0) / 4) * 4;
+          if (!rowsByY.has(y)) rowsByY.set(y, []);
+          rowsByY.get(y)!.push(it.str.trim());
+        }
+        const sortedYs = Array.from(rowsByY.keys()).sort((a, b) => b - a);
+        for (const y of sortedYs) {
+          extractedLines.push(rowsByY.get(y)!.join(' '));
+        }
+      }
+
+      const parsedItems: PurchaseItem[] = [];
+      for (const rawLine of extractedLines) {
+        const line = rawLine.trim();
+        // Match lines like: "1. Belgian Chocolate 5L Tub 10 450" or "Butterscotch 5L Tub 10 450 4500"
+        const match = line.match(/^(?:\d+[.)]\s*)?([A-Za-z][A-Za-z0-9\s\-\/()&.]{2,55}?)\s+(\d+(?:\.\d+)?)\s+(?:pcs|box|nos|tub|carton|ltr|kg)?\s*(\d+(?:\.\d+)?)/i);
+        if (match) {
+          const itemName = match[1].trim();
+          const qty = Number(match[2]) || 1;
+          const rate = Number(match[3]) || 0;
+          if (itemName && qty > 0 && rate > 0 && !/total|gst|tax|amount|date|invoice|bill/i.test(itemName)) {
+            parsedItems.push({
+              itemName,
+              quantity: qty,
+              unitCost: rate,
+              taxPercent: 0,
+              totalCost: qty * rate
+            });
+          }
+        }
+      }
+
+      if (parsedItems.length > 0) {
+        setItems(parsedItems);
+        success('PDF Parsed & Attached', `Extracted ${parsedItems.length} item(s) from ${file.name}.`);
+      } else {
+        success('PDF Attached', `${file.name} attached. Enter or verify line items below.`);
+      }
+    } catch (pdfErr) {
+      console.error('PDF parse error:', pdfErr);
+      success('PDF Attached', `${file.name} attached to this purchase bill.`);
+    }
   };
 
   const totals = useMemo(() => {
@@ -256,9 +312,46 @@ export const AdminPurchasesPage: React.FC = () => {
         notes: notes.trim()
       });
 
+      // Auto-create any new products in the Product Catalog so they appear in Catalog & Landing Page
+      let createdCatalogCount = 0;
+      const targetBrand =
+        activeCompany === 'am-distributors'
+          ? 'am-distributors'
+          : activeCompany === 'nexalus-innovations'
+          ? 'nexalus-innovations'
+          : 'nexalus';
+      for (let idx = 0; idx < validItems.length; idx++) {
+        const it = validItems[idx];
+        const cleanName = it.itemName.trim();
+        const exists = products.some(
+          p => p.id === it.productId || p.name.trim().toLowerCase() === cleanName.toLowerCase()
+        );
+        if (!exists) {
+          const uploadedImg = itemImages[idx];
+          await createProduct({
+            brandId: targetBrand,
+            companyId: activeCompany,
+            name: cleanName,
+            slug: cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
+            categoryId: 'wholesale-stock',
+            categoryName: 'Wholesale Stock',
+            description: `Added via Purchase Bill #${billNumber.trim()}`,
+            specifications: {},
+            images: uploadedImg ? [uploadedImg] : [],
+            price: Number(it.unitCost) || 0,
+            currency: 'INR',
+            availability: 'in_stock',
+            stockQuantity: Number(it.quantity) || 0,
+            featured: true,
+            published: true
+          });
+          createdCatalogCount++;
+        }
+      }
+
       success(
         'Purchase Recorded & Stock Updated',
-        `Bill #${purchase.billNumber} saved (₹${purchase.totalAmount.toLocaleString('en-IN')}). ${updatedProductsCount} product stock(s) updated.`
+        `Bill #${purchase.billNumber} saved (₹${purchase.totalAmount.toLocaleString('en-IN')}). ${updatedProductsCount} stock(s) updated${createdCatalogCount > 0 ? `, ${createdCatalogCount} new product(s) added to Catalog & Landing Page` : ''}.`
       );
       setIsModalOpen(false);
     } catch (err: any) {
@@ -697,6 +790,29 @@ export const AdminPurchasesPage: React.FC = () => {
                     />
                   </div>
                   <div className="sm:col-span-2 flex items-center justify-between gap-1 pb-1">
+                    <label className="cursor-pointer inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-[10px] font-bold text-slate-700">
+                      {itemImages[idx] ? (
+                        <img src={itemImages[idx]} alt="thumb" className="w-4 h-4 rounded object-cover" />
+                      ) : (
+                        <span>+ Img</span>
+                      )}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={e => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          const reader = new FileReader();
+                          reader.onload = () => {
+                            if (typeof reader.result === 'string') {
+                              setItemImages(prev => ({ ...prev, [idx]: reader.result as string }));
+                            }
+                          };
+                          reader.readAsDataURL(file);
+                        }}
+                      />
+                    </label>
                     <span className="text-xs font-black text-slate-900">₹{row.totalCost.toLocaleString('en-IN')}</span>
                     {items.length > 1 && (
                       <button

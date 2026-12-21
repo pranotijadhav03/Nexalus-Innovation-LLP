@@ -41,6 +41,7 @@ import { WhatWeOfferSection } from '../../components/common/WhatWeOfferSection';
 import { Service, BroadbandPlan, InternetPlan, SiteBanner, CartPlanItem, Product, ProductCategory, FAQ } from '../../types';
 import {
   subscribeToBroadbandPlans,
+  getCachedBroadbandProviders,
   subscribeToInternetPlans,
   formatBroadbandPrice,
   subscribeToBanners,
@@ -133,6 +134,10 @@ export const HomePage: React.FC = () => {
   const [homeBroadbandPlans, setHomeBroadbandPlans] = useState<BroadbandPlan[]>(() =>
     getCachedPublishedBroadbandPlans()
   );
+  const isProviderVisible = (id: string) => {
+    const p = getCachedBroadbandProviders().find((pr: any) => pr.id === id);
+    return p ? p.enabled !== false : true;
+  };
   const [homeOnePlans, setHomeOnePlans] = useState<InternetPlan[]>(() => getCachedInternetPlans());
   const [planQuoteItem, setPlanQuoteItem] = useState<{
     providerName: string;
@@ -1184,6 +1189,7 @@ export const HomePage: React.FC = () => {
           {/* Provider Selector Tabs */}
           <BlurZoomReveal direction="up" delay={80}>
             <div className="inline-flex flex-wrap p-1.5 bg-slate-800/90 rounded-2xl border border-slate-700/80 gap-1.5">
+            {isProviderVisible('airtel') && (
             <button
               type="button"
               onClick={() => setHomeProviderTab('airtel')}
@@ -1196,7 +1202,9 @@ export const HomePage: React.FC = () => {
               <Zap className="w-4 h-4" />
               <span>Airtel Xstream Fiber</span>
             </button>
+            )}
 
+            {isProviderVisible('bsnl') && (
             <button
               type="button"
               onClick={() => setHomeProviderTab('bsnl')}
@@ -1209,7 +1217,9 @@ export const HomePage: React.FC = () => {
               <Zap className="w-4 h-4" />
               <span>BSNL Bharat Fiber</span>
             </button>
+            )}
 
+            {isProviderVisible('railwire') && (
             <button
               type="button"
               onClick={() => setHomeProviderTab('railwire')}
@@ -1222,6 +1232,7 @@ export const HomePage: React.FC = () => {
               <Zap className="w-4 h-4" />
               <span>RailWire Broadband</span>
             </button>
+            )}
 
             <button
               type="button"
@@ -1233,7 +1244,7 @@ export const HomePage: React.FC = () => {
               }`}
             >
               <Zap className="w-4 h-4" />
-              <span>One Broadband (FTTH)</span>
+              <span>Nexalus Broadband</span>
             </button>
           </div>
           </BlurZoomReveal>
@@ -1269,7 +1280,7 @@ export const HomePage: React.FC = () => {
                         {plan.speed}
                       </span>
                       <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-                        One Broadband
+                        Nexalus Broadband
                       </span>
                     </div>
 
@@ -1312,7 +1323,7 @@ export const HomePage: React.FC = () => {
                       onClick={() =>
                         handleBuyNow({
                           planId: plan.id,
-                          providerName: 'One Broadband',
+                          providerName: 'Nexalus Broadband',
                           planName: plan.name,
                           speed: plan.speed,
                           price: plan.price,
@@ -1691,7 +1702,16 @@ default:
 =========================================================================
           DYNAMIC LANDING PAGE SECTIONS (Live Admin Ordering & Visibility)
           ========================================================================= */}
-      {parentSections.map((sec) => {
+      {(() => {
+        const ordered = [...parentSections];
+        const bbIdx = ordered.findIndex(s => s.id === 'sec-broadband');
+        const projIdx = ordered.findIndex(s => s.id === 'sec-projects');
+        if (bbIdx > -1 && projIdx > -1 && bbIdx > projIdx) {
+          const [bb] = ordered.splice(bbIdx, 1);
+          ordered.splice(projIdx, 0, bb);
+        }
+        return ordered;
+      })().map((sec) => {
         if (sec.visible === false) return null;
         return (
           <div key={sec.id} id={sec.id} className="w-full relative scroll-mt-24">

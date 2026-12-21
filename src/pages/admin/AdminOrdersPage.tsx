@@ -13,7 +13,9 @@ import {
 } from '../../firebase/services';
 import { DocumentViewerModal } from '../../components/common/DocumentViewerModal';
 import { formatIndianCurrency, formatDateIndian } from '../../utils/documentGenerator';
-import { PlanOrder, BrandId } from '../../types';
+import { PlanOrder, BrandId, AmRoute, AmVehicle } from '../../types';
+import { db } from '../../firebase/config';
+import { collection, getDocs } from 'firebase/firestore';
 import { Input, TextArea, Select } from '../../components/common/Input';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
@@ -120,6 +122,23 @@ export const AdminOrdersPage: React.FC = () => {
   const [editingRemarkOrderId, setEditingRemarkOrderId] = useState<string | null>(null);
   const [inlineRemarkText, setInlineRemarkText] = useState('');
   const [assignedEngineer, setAssignedEngineer] = useState('');
+  const [assignedRouteId, setAssignedRouteId] = useState('');
+  const [assignedVehicleId, setAssignedVehicleId] = useState('');
+  const [amRoutes, setAmRoutes] = useState<AmRoute[]>([]);
+  const [amVehicles, setAmVehicles] = useState<AmVehicle[]>([]);
+
+  useEffect(() => {
+    if (!db) return;
+    Promise.all([
+      getDocs(collection(db, 'am_routes')),
+      getDocs(collection(db, 'am_vehicles'))
+    ])
+      .then(([rSnap, vSnap]) => {
+        setAmRoutes(rSnap.docs.map(d => ({ id: d.id, ...d.data() } as AmRoute)));
+        setAmVehicles(vSnap.docs.map(d => ({ id: d.id, ...d.data() } as AmVehicle)));
+      })
+      .catch(() => {});
+  }, []);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Live Subscription
@@ -256,6 +275,8 @@ export const AdminOrdersPage: React.FC = () => {
     setNotes('');
     setAdminRemarks('');
     setAssignedEngineer('');
+    setAssignedRouteId('');
+    setAssignedVehicleId('');
     setIsCreateModalOpen(true);
   };
 
@@ -279,6 +300,8 @@ export const AdminOrdersPage: React.FC = () => {
     setNotes(order.notes || '');
     setAdminRemarks(order.adminRemarks || '');
     setAssignedEngineer(order.assignedEngineer || '');
+    setAssignedRouteId(order.assignedRouteId || '');
+    setAssignedVehicleId(order.assignedVehicleId || '');
     setIsEditModalOpen(true);
   };
 
@@ -317,7 +340,11 @@ export const AdminOrdersPage: React.FC = () => {
           status: orderStatus,
           notes: notes.trim(),
           adminRemarks: adminRemarks.trim(),
-          assignedEngineer: assignedEngineer.trim()
+          assignedEngineer: assignedEngineer.trim(),
+          assignedRouteId: assignedRouteId || undefined,
+          assignedRouteName: amRoutes.find(r => r.id === assignedRouteId)?.name || undefined,
+          assignedVehicleId: assignedVehicleId || undefined,
+          assignedVehicleNumber: amVehicles.find(v => v.id === assignedVehicleId)?.vehicleNumber || undefined
         });
 
         if (updated) {
@@ -356,6 +383,10 @@ export const AdminOrdersPage: React.FC = () => {
           notes: notes.trim(),
           adminRemarks: adminRemarks.trim(),
           assignedEngineer: assignedEngineer.trim(),
+          assignedRouteId: assignedRouteId || undefined,
+          assignedRouteName: amRoutes.find(r => r.id === assignedRouteId)?.name || undefined,
+          assignedVehicleId: assignedVehicleId || undefined,
+          assignedVehicleNumber: amVehicles.find(v => v.id === assignedVehicleId)?.vehicleNumber || undefined,
           brandId: assignedBrand,
           companyId: assignedComp
         });
@@ -926,8 +957,8 @@ export const AdminOrdersPage: React.FC = () => {
           setIsEditModalOpen(false);
           setSelectedOrder(null);
         }}
-        title={selectedOrder ? `Edit Broadband Order #${selectedOrder.id}` : 'Create New Broadband Plan Order'}
-        maxWidth="lg"
+        title={selectedOrder ? `Edit ${effectiveConsole === 'am-distributors' ? 'Wholesale' : effectiveConsole === 'nexalus-innovations' ? 'Hardware' : 'Broadband'} Order #${selectedOrder.id}` : 'Create New Order'}
+        maxWidth="2xl"
       >
         <form onSubmit={handleSaveOrder} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1031,7 +1062,7 @@ export const AdminOrdersPage: React.FC = () => {
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <Input
                 label="Speed"
                 value={speed}
@@ -1111,6 +1142,27 @@ export const AdminOrdersPage: React.FC = () => {
               options={[
                 { value: 'pending', label: 'Payment Pending' },
                 { value: 'paid', label: 'Paid & Confirmed' }
+              ]}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Select
+              label="Assign Delivery Route"
+              value={assignedRouteId}
+              onChange={(e) => setAssignedRouteId(e.target.value)}
+              options={[
+                { value: '', label: 'Select Route (Optional)' },
+                ...amRoutes.map(r => ({ value: r.id, label: `${r.name} (${r.scheduleDays})` }))
+              ]}
+            />
+            <Select
+              label="Assign Cold-Chain Vehicle"
+              value={assignedVehicleId}
+              onChange={(e) => setAssignedVehicleId(e.target.value)}
+              options={[
+                { value: '', label: 'Select Vehicle (Optional)' },
+                ...amVehicles.map(v => ({ value: v.id, label: `${v.vehicleNumber} — ${v.driverName}` }))
               ]}
             />
           </div>

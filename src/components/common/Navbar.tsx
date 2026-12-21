@@ -345,25 +345,6 @@ export const Navbar: React.FC = () => {
                 <span>Plans</span>
                 <span className="hidden xl:inline">&nbsp;& Pricing</span>
               </Link>
-              <div
-                ref={productsNavRef}
-                className="relative"
-                onMouseEnter={handleProductsEnter}
-                onMouseLeave={handleProductsLeave}
-              >
-                <Link
-                  to="/products"
-                  onClick={() => setIsProductsMegaOpen(false)}
-                  className={`inline-flex items-center gap-1 px-2 xl:px-3 py-1.5 text-xs xl:text-sm font-bold whitespace-nowrap rounded-lg transition-colors ${
-                    isActive('/products') || isProductsMegaOpen
-                      ? 'text-blue-600 bg-blue-50/80'
-                      : 'text-slate-700 hover:text-blue-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <span>Products</span>
-                  <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${isProductsMegaOpen ? 'rotate-180 text-blue-600' : ''}`} />
-                </Link>
-              </div>
               <Link
                 to="/contact"
                 className={`px-2 xl:px-3 py-1.5 text-xs xl:text-sm font-bold whitespace-nowrap rounded-lg transition-colors ${
@@ -738,13 +719,6 @@ export const Navbar: React.FC = () => {
               className="block px-3 py-2 rounded-lg text-base font-semibold text-slate-800 hover:bg-slate-50"
             >
               Plans & Pricing
-            </Link>
-            <Link
-              to="/products"
-              onClick={() => setIsMobileMenuOpen(false)}
-              className="block px-3 py-2 rounded-lg text-base font-semibold text-slate-800 hover:bg-slate-50"
-            >
-              Products
             </Link>
             <Link
               to="/contact"

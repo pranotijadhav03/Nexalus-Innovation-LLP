@@ -53,6 +53,7 @@ import { AdminServicesPage } from './pages/admin/AdminServicesPage';
 import { AdminProjectsPage } from './pages/admin/AdminProjectsPage';
 import { AdminEnquiriesPage } from './pages/admin/AdminEnquiriesPage';
 import { AdminServiceAreasPage } from './pages/admin/AdminServiceAreasPage';
+import { AdminRoutesVehiclesPage } from './pages/admin/AdminRoutesVehiclesPage';
 import { AdminCategoriesPage } from './pages/admin/AdminCategoriesPage';
 import { AdminFaqsPage } from './pages/admin/AdminFaqsPage';
 import { AdminContentPage } from './pages/admin/AdminContentPage';
@@ -92,8 +93,8 @@ function App() {
               <Route path="brands" element={<BrandsPage />} />
               <Route path="services" element={<SolutionsPage />} />
               <Route path="solutions" element={<Navigate to="/services" replace />} />
-              <Route path="products" element={<ProductsPage />} />
-              <Route path="products/:id" element={<ProductDetailPage />} />
+              <Route path="products" element={<Navigate to="/plans" replace />} />
+              <Route path="products/:id" element={<Navigate to="/plans" replace />} />
               <Route path="plans" element={<PlansPricingPage />} />
               <Route path="pricing" element={<Navigate to="/plans" replace />} />
               <Route path="projects" element={<ProjectsPage />} />
@@ -157,6 +158,7 @@ function App() {
               <Route path="projects" element={<AdminProjectsPage />} />
               <Route path="enquiries" element={<AdminEnquiriesPage />} />
               <Route path="service-areas" element={<AdminServiceAreasPage />} />
+              <Route path="routes-vehicles" element={<AdminRoutesVehiclesPage />} />
               <Route path="categories" element={<AdminCategoriesPage />} />
               <Route path="faqs" element={<AdminFaqsPage />} />
               <Route path="content" element={<AdminContentPage />} />

@@ -178,7 +178,7 @@ export const AdminProductsPage: React.FC = () => {
     const defaultImg = currentCompanyScope === 'am-distributors'
       ? '/images/products/am-water-jar-20l.jpg'
       : '/images/products/cp-dome.jpg';
-    setImages([defaultImg]);
+    setImages([]);
     setSpecs(
       currentCompanyScope === 'am-distributors'
         ? [
@@ -213,11 +213,7 @@ export const AdminProductsPage: React.FC = () => {
     setFeatured(Boolean(prod.featured));
     setPublished(prod.published !== false);
     setCustomImageUrl('');
-    setImages(prod.images.length > 0 ? prod.images : [
-      prod.brandId === 'am-distributors'
-        ? '/images/products/am-water-jar-20l.jpg'
-        : '/images/products/cp-dome.jpg'
-    ]);
+    setImages(prod.images && prod.images.length > 0 ? prod.images : []);
     setSpecs(
       Object.entries(prod.specifications || {}).map(([key, value]) => ({ key, value }))
     );
@@ -962,7 +958,7 @@ export const AdminProductsPage: React.FC = () => {
                   onChange={e => setLowStockThreshold(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 bg-white text-xs px-3 py-2 text-slate-800 font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-2xs"
                 />
-                <p className="text-[10px] text-slate-400 mt-1">Warn when stock falls $\le$ this</p>
+                <p className="text-[10px] text-slate-400 mt-1">Warn when stock falls ≤ this</p>
               </div>
 
               <div>

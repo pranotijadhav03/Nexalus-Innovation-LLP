@@ -25,6 +25,8 @@ import { BlurZoomReveal } from '../../../components/common/BlurZoomReveal';
 import { ProjectGallerySection } from '../../../components/common/ProjectGallerySection';
 import { AreasCoveredSection } from '../../../components/common/AreasCoveredSection';
 import { subscribeToBanners, getBanners, getProducts, getCachedProducts, getCachedBanners } from '../../../firebase/services';
+import { db } from '../../../firebase/config';
+import { collection, getDocs } from 'firebase/firestore';
 import { SiteBanner, Product } from '../../../types';
 import { QuoteModal } from '../../../components/common/QuoteModal';
 import { ProductCard } from '../../../components/brand/ProductCard';
@@ -41,6 +43,30 @@ export const AmDistributorsPage: React.FC = () => {
   const [divisionProducts, setDivisionProducts] = useState<Product[]>(() =>
     getCachedProducts('am-distributors')
   );
+  const [distributedBrands, setDistributedBrands] = useState<Array<{ id: string; name: string; logoUrl?: string }>>([]);
+  const [testimonialIdx, setTestimonialIdx] = useState(0);
+
+  const testimonialsList = [
+    { quote: 'Morning route delivery arrives sharp before 9 AM. Zero melted stock even in peak summer.', author: 'Patel Supermart', city: 'Sangli', role: 'Retail Partner' },
+    { quote: '5L scooping tubs and butter supply never runs out during weekend wedding catering.', author: 'Hotel Konkan Spice', city: 'Chiplun', role: 'HoReCa Client' },
+    { quote: 'Freezer maintenance support and quick reorder portal saves us hours every week.', author: 'Scoop & Chill Parlor', city: 'Ratnagiri', role: 'Parlor Owner' }
+  ];
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setTestimonialIdx(prev => (prev + 1) % testimonialsList.length);
+    }, 4500);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!db) return;
+    getDocs(collection(db, 'am_brands'))
+      .then(snap => {
+        setDistributedBrands(snap.docs.map(d => ({ id: d.id, ...(d.data() as any) })));
+      })
+      .catch(() => {});
+  }, []);
   const [currentSlide, setCurrentSlide] = useState(0);
 
   useEffect(() => {
@@ -568,6 +594,208 @@ export const AmDistributorsPage: React.FC = () => {
           </div>
         </div>
       </section>
+
+      {/* WHO WE SERVE — Bento Segment Grid */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-20 sm:pt-24">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
+          <div>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-teal-50 text-teal-700 text-[11px] font-black uppercase tracking-widest border border-teal-200">
+              Who We Serve
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-black text-slate-900 mt-2 tracking-tight">
+              Tailored Cold-Chain Supply for Every Buyer
+            </h2>
+          </div>
+          <p className="text-xs sm:text-sm text-slate-500 max-w-md">
+            Dedicated route slots, custom pack sizes, and deep-freezer support built for Konkan &amp; Western Maharashtra businesses.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          {[
+            {
+              title: 'Supermarkets & Kirana Stores',
+              tag: 'Freezer Support',
+              accent: 'from-teal-500 to-emerald-600',
+              bg: 'bg-teal-50/50 border-teal-200/80',
+              desc: 'High-velocity impulse novelties, family packs, and scheduled weekly restocking with branded deep-freezer placement.'
+            },
+            {
+              title: 'Hotels & Restaurants (HoReCa)',
+              tag: '5L Bulk Tubs',
+              accent: 'from-sky-500 to-blue-600',
+              bg: 'bg-sky-50/50 border-sky-200/80',
+              desc: 'Bulk 4L/5L scooping tubs, table butter, and pasteurized dairy delivered on punctual pre-service morning slots.'
+            },
+            {
+              title: 'Event Caterers & Banquets',
+              tag: 'Thermal Backup',
+              accent: 'from-amber-500 to-orange-600',
+              bg: 'bg-amber-50/50 border-amber-200/80',
+              desc: 'High-volume wedding and corporate catering dispatches with insulated dry-ice/gel-pack thermal boxes.'
+            },
+            {
+              title: 'Ice Cream Parlors & Cafes',
+              tag: '-18°C Guaranteed',
+              accent: 'from-indigo-500 to-violet-600',
+              bg: 'bg-indigo-50/50 border-indigo-200/80',
+              desc: 'Artisanal flavors, waffle cones, and dessert toppings held at strict -18°C to preserve scoop texture and overrun.'
+            }
+          ].map((seg, i) => (
+            <div key={i} className={`p-6 rounded-3xl border ${seg.bg} flex items-start gap-4 hover:-translate-y-0.5 transition-all`}>
+              <div className={`w-11 h-11 rounded-2xl bg-gradient-to-br ${seg.accent} text-white font-black text-sm flex items-center justify-center shrink-0 shadow-sm`}>
+                0{i + 1}
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="font-black text-slate-900 text-base">{seg.title}</h3>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-slate-700 border border-slate-200">
+                    {seg.tag}
+                  </span>
+                </div>
+                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">{seg.desc}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* COLD-CHAIN PROMISE — Dark Connected Timeline */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-20 sm:pt-24">
+        <div className="rounded-3xl bg-slate-950 text-white p-8 sm:p-12 relative overflow-hidden border border-slate-800">
+          <div className="absolute -top-24 -right-24 w-72 h-72 bg-teal-500/10 rounded-full blur-3xl pointer-events-none" />
+          <div className="text-center max-w-2xl mx-auto mb-10 relative">
+            <span className="text-[11px] font-black text-teal-400 uppercase tracking-widest">Cold-Chain Promise</span>
+            <h2 className="text-2xl sm:text-3xl font-black text-white mt-1.5">
+              Unbroken -22°C to -18°C Quality Control
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 relative">
+            {[
+              { temp: '-22°C', title: 'Deep-Freeze Hub', desc: 'Zero temperature fluctuation in our Chiplun cold-room storage.' },
+              { temp: '-20°C', title: 'Pre-Chilled Loading', desc: 'Insulated crates sealed before sunrise dispatch.' },
+              { temp: '-18°C', title: 'Refrigerated Fleet', desc: 'Route-tracked vans maintaining sub-zero transit.' },
+              { temp: '0% Melt', title: 'Retail Freezer Drop', desc: 'Direct freezer handover with damaged-stock protection.' }
+            ].map((item, i) => (
+              <div key={i} className="relative bg-slate-900/90 border border-slate-800 rounded-2xl p-5 hover:border-teal-500/50 transition-colors">
+                <div className="flex items-center justify-between mb-4">
+                  <span className="text-xs font-black text-slate-400">STAGE 0{i + 1}</span>
+                  <span className="px-2.5 py-1 rounded-lg text-xs font-black bg-teal-500/15 text-teal-300 border border-teal-500/30">
+                    {item.temp}
+                  </span>
+                </div>
+                <h4 className="font-bold text-white text-base mb-1.5">{item.title}</h4>
+                <p className="text-xs text-slate-400 leading-relaxed">{item.desc}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* BRANDS DISTRIBUTED — Smooth Auto-Scrolling Marquee Slider */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-20 sm:pt-24">
+        <style>{`
+          @keyframes amBrandMarquee {
+            0% { transform: translateX(0); }
+            100% { transform: translateX(-50%); }
+          }
+          .am-brand-marquee {
+            display: flex;
+            width: max-content;
+            animation: amBrandMarquee 22s linear infinite;
+          }
+          .am-brand-marquee:hover {
+            animation-play-state: paused;
+          }
+        `}</style>
+        <div className="border-y border-slate-200/90 py-12 sm:py-14 overflow-hidden">
+          <div className="text-center mb-8">
+            <span className="text-[11px] font-black text-teal-600 uppercase tracking-widest">Authorized Wholesale Partners</span>
+            <h3 className="text-2xl sm:text-3xl font-black text-slate-900 mt-1.5">Brands Distributed</h3>
+          </div>
+          <div className="relative overflow-hidden">
+            <div className="am-brand-marquee gap-5 sm:gap-7">
+              {(() => {
+                const list = distributedBrands.length > 0
+                  ? distributedBrands
+                  : [
+                      { id: '1', name: 'Crazy Icecream' },
+                      { id: '2', name: 'A.M. Dairy & Butter' },
+                      { id: '3', name: 'Chiplun Aqua 20L' },
+                      { id: '4', name: 'FrostLine HoReCa Tubs' }
+                    ];
+                return [...list, ...list].map((brand, idx) => (
+                  <div
+                    key={`${brand.id}-${idx}`}
+                    className="group flex items-center gap-3.5 px-6 py-3.5 rounded-full bg-white border border-slate-200 shadow-xs hover:shadow-md hover:border-teal-400 transition-all shrink-0"
+                  >
+                    {brand.logoUrl ? (
+                      <img src={brand.logoUrl} alt={brand.name} className="w-10 h-10 rounded-full object-contain bg-slate-50 p-1 border border-slate-100" />
+                    ) : (
+                      <div className="w-10 h-10 rounded-full bg-slate-900 text-white font-black text-xs flex items-center justify-center group-hover:bg-teal-600 transition-colors">
+                        {brand.name.slice(0, 2).toUpperCase()}
+                      </div>
+                    )}
+                    <div className="text-left">
+                      <div className="text-base font-black text-slate-900 whitespace-nowrap">{brand.name}</div>
+                      <div className="text-[10px] font-semibold text-teal-700">Official Supply</div>
+                    </div>
+                  </div>
+                ));
+              })()}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* TESTIMONIALS — Interactive Slider */}
+      <section className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-20 sm:pt-24 pb-6">
+        <div className="text-center mb-6">
+          <span className="text-[11px] font-black text-teal-600 uppercase tracking-widest">Partner Testimonials</span>
+          <h2 className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">Trusted by</h2>
+        </div>
+        <div className="bg-slate-900 text-white rounded-3xl p-8 sm:p-10 relative overflow-hidden border border-slate-800 shadow-lg">
+          <div className="max-w-2xl mx-auto text-center space-y-4">
+            <div className="text-amber-400 text-sm tracking-widest">★★★★★</div>
+            <p className="text-base sm:text-lg font-medium text-slate-100 leading-relaxed italic">
+              “{testimonialsList[testimonialIdx].quote}”
+            </p>
+            <div className="pt-2">
+              <div className="text-sm font-black text-white">{testimonialsList[testimonialIdx].author}</div>
+              <div className="text-xs text-teal-300 font-semibold">
+                {testimonialsList[testimonialIdx].role} • {testimonialsList[testimonialIdx].city}
+              </div>
+            </div>
+            <div className="flex items-center justify-center gap-3 pt-4">
+              <button
+                type="button"
+                onClick={() => setTestimonialIdx(prev => (prev - 1 + testimonialsList.length) % testimonialsList.length)}
+                className="px-3 py-1.5 rounded-full bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 cursor-pointer"
+              >
+                ← Prev
+              </button>
+              <div className="flex items-center gap-1.5">
+                {testimonialsList.map((_, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => setTestimonialIdx(i)}
+                    className={`h-2 rounded-full transition-all cursor-pointer ${
+                      i === testimonialIdx ? 'w-6 bg-teal-400' : 'w-2 bg-slate-600'
+                    }`}
+                  />
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setTestimonialIdx(prev => (prev + 1) % testimonialsList.length)}
+                className="px-3 py-1.5 rounded-full bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 cursor-pointer"
+              >
+                Next →
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
           </div>
         );
       case 'sec-am-coverage':
@@ -583,9 +811,20 @@ export const AmDistributorsPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-16 sm:space-y-24 pb-20">
-      {amSections.map(sec => {
+    <div className="space-y-10 sm:space-y-14 pb-20">
+      {(() => {
+        const ordered = [...amSections];
+        const heroIdx = ordered.findIndex(s => s.id === 'sec-am-hero');
+        const covIdx = ordered.findIndex(s => s.id === 'sec-am-coverage');
+        if (heroIdx > -1 && covIdx > -1 && covIdx !== heroIdx + 1) {
+          const [cov] = ordered.splice(covIdx, 1);
+          ordered.splice(heroIdx + 1, 0, cov);
+        }
+        return ordered;
+      })().map(sec => {
         if (sec.visible === false) return null;
+        const sectionNode = renderAmSection(sec.id);
+        if (!sectionNode) return null;
         return (
           <div key={sec.id} id={sec.id} className="w-full relative scroll-mt-24">
             {sec.id === 'sec-am-hero' && <span id="hero" className="block -mt-24 pt-24 invisible pointer-events-none" />}
@@ -617,7 +856,7 @@ export const AmDistributorsPage: React.FC = () => {
                 <span id="contact" className="block -mt-24 pt-24 invisible pointer-events-none" />
               </>
             )}
-            {renderAmSection(sec.id)}
+            {sectionNode}
           </div>
         );
       })}

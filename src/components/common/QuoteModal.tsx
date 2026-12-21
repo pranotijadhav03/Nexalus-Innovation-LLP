@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Modal } from './Modal';
+import { DynamicFormFields } from './DynamicFormFields';
 import { Input, TextArea } from './Input';
 import { Button } from './Button';
 import { submitEnquiry } from '../../firebase/services';
@@ -44,6 +45,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
   const [location, setLocation] = useState('');
   const [message, setMessage] = useState('');
   const [customValues, setCustomValues] = useState<Record<string, string>>({});
+  const [adminDynamicValues, setAdminDynamicValues] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const { success, error } = useToast();
@@ -115,8 +117,14 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
         .filter(Boolean)
         .join(' | ');
 
+      const adminDynamicSummary = Object.entries(adminDynamicValues)
+        .filter(([, v]) => String(v).trim())
+        .map(([k, v]) => `${k}: ${v}`)
+        .join(' | ');
+
       const combinedMessage = [
         customSummary,
+        adminDynamicSummary,
         message ? message : (itemName ? `Requesting official pricing and quotation for ${itemName}.` : 'Requesting official pricing and proposal.')
       ]
         .filter(Boolean)
@@ -237,6 +245,12 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
               onChange={e => setLocation(e.target.value)}
             />
           </div>
+
+          <DynamicFormFields
+            formKey="enquiry"
+            values={adminDynamicValues}
+            onChange={setAdminDynamicValues}
+          />
 
           {customFields && customFields.length > 0 && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

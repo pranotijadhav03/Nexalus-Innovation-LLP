@@ -11,7 +11,10 @@ import {
   getUsers,
   getCachedUsers
 } from '../../firebase/services';
-import { Enquiry, EnquiryStatus, AdminUser, BrandId } from '../../types';
+import { Enquiry, EnquiryStatus, AdminUser, BrandId, AmSupportTicket } from '../../types';
+import { db } from '../../firebase/config';
+import { collection, getDocs, updateDoc, doc, getDoc, setDoc } from 'firebase/firestore';
+import { CustomFormField, CustomFormKey } from '../../components/common/DynamicFormFields';
 import { Input, TextArea, Select } from '../../components/common/Input';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
@@ -63,6 +66,35 @@ export const AdminEnquiriesPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState<'all' | 'order' | 'enquiry'>('all');
+  const [supportTickets, setSupportTickets] = useState<AmSupportTicket[]>([]);
+  const [isFormBuilderOpen, setIsFormBuilderOpen] = useState(false);
+  const [selectedFormKey, setSelectedFormKey] = useState<CustomFormKey>('enquiry');
+  const [customFields, setCustomFields] = useState<CustomFormField[]>([]);
+  const [newFieldLabel, setNewFieldLabel] = useState('');
+  const [newFieldType, setNewFieldType] = useState<CustomFormField['type']>('text');
+  const [newFieldOptions, setNewFieldOptions] = useState('');
+  const [newFieldRequired, setNewFieldRequired] = useState(false);
+  const [savingFormFields, setSavingFormFields] = useState(false);
+
+  useEffect(() => {
+    if (!isFormBuilderOpen || !db) return;
+    getDoc(doc(db, 'custom_form_fields', selectedFormKey))
+      .then(snap => {
+        setCustomFields(snap.exists() && Array.isArray(snap.data()?.fields) ? snap.data()!.fields : []);
+      })
+      .catch(() => setCustomFields([]));
+  }, [isFormBuilderOpen, selectedFormKey]);
+
+  useEffect(() => {
+    if (effectiveConsole !== 'am-distributors' || !db) return;
+    getDocs(collection(db, 'am_support_tickets'))
+      .then(snap => {
+        const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as AmSupportTicket));
+        list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+        setSupportTickets(list);
+      })
+      .catch(err => console.warn('Could not load am_support_tickets:', err));
+  }, [effectiveConsole]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
 
@@ -227,13 +259,23 @@ export const AdminEnquiriesPage: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div>
-        <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-          Website Inquiries &amp; Customer CRM
-        </h1>
-        <p className="text-xs text-slate-500 mt-0.5">
-          Real-time inquiries, quote requests, and orders organized across all 3 operating websites with full page tracking.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+            Website Inquiries &amp; Customer CRM
+          </h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Real-time inquiries, quote requests, and orders organized across all 3 operating websites with full page tracking.
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          icon={<Plus className="w-4 h-4" />}
+          onClick={() => setIsFormBuilderOpen(true)}
+        >
+          Manage Form Fields
+        </Button>
       </div>
 
       {/* WEBSITE SELECTOR CARDS (Scoped strictly by active workspace) */}
@@ -320,6 +362,73 @@ export const AdminEnquiriesPage: React.FC = () => {
           </div>
         </div>
       ) : null}
+
+      {/* A.M. Distributors Retailer Freezer & Stock Support Tickets */}
+      {effectiveConsole === 'am-distributors' && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+          <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+            <div>
+              <h3 className="text-sm font-black text-slate-900">Retailer Freezer &amp; Stock Support Tickets ({supportTickets.length})</h3>
+              <p className="text-xs text-slate-500">Live tickets raised from the A.M. Distributors Retailer Portal.</p>
+            </div>
+          </div>
+          {supportTickets.length === 0 ? (
+            <div className="p-6 text-center text-xs text-slate-500">No freezer or damaged stock support tickets raised yet.</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-[11px] uppercase text-slate-500 font-bold">
+                  <tr>
+                    <th className="px-4 py-3">Retailer / Business</th>
+                    <th className="px-4 py-3">Issue Type</th>
+                    <th className="px-4 py-3">Description</th>
+                    <th className="px-4 py-3">Raised On</th>
+                    <th className="px-4 py-3 text-right">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {supportTickets.map(t => (
+                    <tr key={t.id} className="hover:bg-slate-50">
+                      <td className="px-4 py-3 font-bold text-slate-900">{t.businessName}</td>
+                      <td className="px-4 py-3 capitalize font-semibold text-slate-700">{t.type.replace('_', ' ')}</td>
+                      <td className="px-4 py-3 text-slate-600 max-w-md">{t.description}</td>
+                      <td className="px-4 py-3 text-slate-500">{new Date(t.createdAt).toLocaleDateString()}</td>
+                      <td className="px-4 py-3 text-right">
+                        <select
+                          value={t.status}
+                          onChange={async (e) => {
+                            const nextStatus = e.target.value as AmSupportTicket['status'];
+                            try {
+                              if (db) {
+                                await updateDoc(doc(db, 'am_support_tickets', t.id), { status: nextStatus });
+                              }
+                              setSupportTickets(prev => prev.map(item => item.id === t.id ? { ...item, status: nextStatus } : item));
+                              success('Ticket Updated', `Ticket marked as ${nextStatus.replace('_', ' ')}.`);
+                            } catch (err: any) {
+                              error('Error', err.message || 'Could not update ticket status.');
+                            }
+                          }}
+                          className={`text-xs font-bold px-2.5 py-1 rounded-full border cursor-pointer ${
+                            t.status === 'resolved'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : t.status === 'in_progress'
+                              ? 'bg-sky-50 text-sky-700 border-sky-200'
+                              : 'bg-amber-50 text-amber-700 border-amber-200'
+                          }`}
+                        >
+                          <option value="open">Open</option>
+                          <option value="in_progress">In Progress</option>
+                          <option value="resolved">Resolved</option>
+                        </select>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Filter and Search Bar */}
       <div className="p-4 bg-white rounded-2xl border border-slate-200 flex flex-col md:flex-row items-center justify-between gap-4 shadow-xs">
@@ -781,6 +890,154 @@ export const AdminEnquiriesPage: React.FC = () => {
             </Button>
             <Button variant="danger" size="sm" onClick={handleDelete}>
               Confirm Delete
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Dynamic Form Fields Manager Modal */}
+      <Modal
+        isOpen={isFormBuilderOpen}
+        onClose={() => setIsFormBuilderOpen(false)}
+        title="Manage Public Form Fields"
+        subtitle="Add, edit, or remove custom fields on Service, Enquiry/Quote, and Contact forms."
+        maxWidth="lg"
+      >
+        <div className="space-y-4">
+          <div className="flex gap-2">
+            {([
+              { key: 'enquiry', label: 'Enquiry / Quote Form' },
+              { key: 'service', label: 'Service Form' },
+              { key: 'contact', label: 'Contact Form' }
+            ] as const).map(tab => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setSelectedFormKey(tab.key)}
+                className={`px-3 py-2 rounded-xl text-xs font-bold cursor-pointer ${
+                  selectedFormKey === tab.key
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input
+                label="Field Label *"
+                placeholder="e.g. Monthly Ice Cream Volume (Litres)"
+                value={newFieldLabel}
+                onChange={e => setNewFieldLabel(e.target.value)}
+              />
+              <Select
+                label="Field Type"
+                value={newFieldType}
+                onChange={e => setNewFieldType(e.target.value as any)}
+                options={[
+                  { value: 'text', label: 'Text Input' },
+                  { value: 'number', label: 'Number Input' },
+                  { value: 'textarea', label: 'Long Text / Notes' },
+                  { value: 'select', label: 'Dropdown Options' }
+                ]}
+              />
+            </div>
+            {newFieldType === 'select' && (
+              <Input
+                label="Dropdown Options (comma separated)"
+                placeholder="e.g. Small, Medium, Large"
+                value={newFieldOptions}
+                onChange={e => setNewFieldOptions(e.target.value)}
+              />
+            )}
+            <div className="flex items-center justify-between">
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={newFieldRequired}
+                  onChange={e => setNewFieldRequired(e.target.checked)}
+                />
+                Required Field
+              </label>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  if (!newFieldLabel.trim()) return;
+                  const next: CustomFormField = {
+                    id: 'fld_' + Date.now(),
+                    label: newFieldLabel.trim(),
+                    type: newFieldType,
+                    required: newFieldRequired,
+                    ...(newFieldType === 'select'
+                      ? { options: newFieldOptions.split(',').map(s => s.trim()).filter(Boolean) }
+                      : {})
+                  };
+                  setCustomFields(prev => [...prev, next]);
+                  setNewFieldLabel('');
+                  setNewFieldOptions('');
+                  setNewFieldRequired(false);
+                }}
+              >
+                + Add Field
+              </Button>
+            </div>
+          </div>
+
+          <div className="space-y-2 max-h-52 overflow-y-auto">
+            {customFields.length === 0 ? (
+              <p className="text-xs text-slate-500 text-center py-4">No custom fields added for this form yet.</p>
+            ) : (
+              customFields.map(f => (
+                <div key={f.id} className="p-3 rounded-xl border border-slate-200 flex items-center justify-between gap-2 text-xs">
+                  <div>
+                    <span className="font-bold text-slate-900">{f.label}</span>
+                    <span className="ml-2 px-2 py-0.5 rounded bg-slate-100 text-slate-600 uppercase text-[10px] font-bold">
+                      {f.type}
+                    </span>
+                    {f.required && <span className="ml-1 text-rose-600 font-bold">*Required</span>}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCustomFields(prev => prev.filter(item => item.id !== f.id))}
+                    className="p-1 text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <Button variant="outline" size="sm" onClick={() => setIsFormBuilderOpen(false)}>
+              Close
+            </Button>
+            <Button
+              size="sm"
+              disabled={savingFormFields}
+              onClick={async () => {
+                setSavingFormFields(true);
+                try {
+                  if (db) {
+                    await setDoc(doc(db, 'custom_form_fields', selectedFormKey), {
+                      fields: customFields,
+                      updatedAt: new Date().toISOString()
+                    });
+                  }
+                  success('Form Updated', `Saved ${customFields.length} custom field(s) for ${selectedFormKey} form.`);
+                  setIsFormBuilderOpen(false);
+                } catch (err: any) {
+                  error('Error', err.message || 'Could not save form fields.');
+                } finally {
+                  setSavingFormFields(false);
+                }
+              }}
+            >
+              {savingFormFields ? 'Saving...' : 'Save Form Fields'}
             </Button>
           </div>
         </div>

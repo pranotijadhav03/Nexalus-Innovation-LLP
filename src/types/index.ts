@@ -147,6 +147,10 @@ export interface PlanOrder {
     updatedBy?: string;
   }>;
   assignedEngineer?: string;
+  assignedRouteId?: string;
+  assignedRouteName?: string;
+  assignedVehicleId?: string;
+  assignedVehicleNumber?: string;
   enquiryId?: string;
   createdAt: string;
   updatedAt: string;
@@ -517,6 +521,12 @@ export interface CustomerRegistrationData {
   password: string;
   deliveryAddress: CustomerDeliveryAddress;
   companyScope?: CompanyScopeId;
+  accountType?: 'customer' | 'retailer';
+  retailerStatus?: 'pending' | 'approved' | 'rejected';
+  businessName?: string;
+  gstin?: string;
+  city?: string;
+  createdPassword?: string;
 }
 
 export interface AdminUser {
@@ -545,6 +555,43 @@ export interface AdminUser {
   expiryDate?: string;
   lastRenewal?: string;
   termPlanValidity?: string;
+  accountType?: 'customer' | 'retailer';
+  retailerStatus?: 'pending' | 'approved' | 'rejected';
+  businessName?: string;
+  gstin?: string;
+  city?: string;
+  createdPassword?: string;
+}
+
+export interface AmRoute {
+  id: string;
+  name: string;
+  areas: string;
+  scheduleDays: string;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface AmVehicle {
+  id: string;
+  vehicleNumber: string;
+  driverName: string;
+  driverPhone?: string;
+  capacity?: string;
+  assignedRouteId?: string;
+  assignedRouteName?: string;
+  status: 'active' | 'maintenance';
+  createdAt: string;
+}
+
+export interface AmSupportTicket {
+  id: string;
+  userId: string;
+  businessName: string;
+  type: 'freezer_repair' | 'damaged_stock';
+  description: string;
+  status: 'open' | 'in_progress' | 'resolved';
+  createdAt: string;
 }
 
 export type UserProfile = AdminUser;

@@ -121,6 +121,9 @@ export const CustomerChoiceModal: React.FC<CustomerChoiceModalProps> = ({
 
 
   // Registration Form State
+  const [isRetailerReg, setIsRetailerReg] = useState(false);
+  const [regBusinessName, setRegBusinessName] = useState('');
+  const [regGstin, setRegGstin] = useState('');
   const [regFirstName, setRegFirstName] = useState('');
   const [regLastName, setRegLastName] = useState('');
   const [regDob, setRegDob] = useState('');
@@ -313,7 +316,16 @@ export const CustomerChoiceModal: React.FC<CustomerChoiceModalProps> = ({
           postcode: regPostcode.trim(),
           country: regCountry,
           additionalDeliveryInfo: regAdditionalInfo.trim()
-        }
+        },
+        ...(effectiveScope === 'am-distributors' && isRetailerReg
+          ? {
+              accountType: 'retailer' as const,
+              retailerStatus: 'pending' as const,
+              businessName: regBusinessName.trim() || fullName,
+              gstin: regGstin.trim(),
+              city: regCity.trim()
+            }
+          : {})
       });
 
       if (result.success) {
@@ -588,18 +600,34 @@ export const CustomerChoiceModal: React.FC<CustomerChoiceModalProps> = ({
 
                 {/* 3 Core Solution Pillars to Fill the Space Purposefully */}
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-teal-50/90 border border-teal-200/70 text-teal-800 text-[11px] font-semibold">
-                    <Wifi className="w-3.5 h-3.5 text-teal-600" />
-                    <span>High-Speed Fiber</span>
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-blue-50/90 border border-blue-200/70 text-blue-800 text-[11px] font-semibold">
-                    <Shield className="w-3.5 h-3.5 text-blue-600" />
-                    <span>Commercial CCTV</span>
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-indigo-50/90 border border-indigo-200/70 text-indigo-800 text-[11px] font-semibold">
-                    <Building className="w-3.5 h-3.5 text-indigo-600" />
-                    <span>Enterprise IT</span>
-                  </span>
+                  {effectiveScope === 'am-distributors' ? (
+                    <>
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-teal-50/90 border border-teal-200/70 text-teal-800 text-[11px] font-semibold">
+                        <span>-18°C Cold-Chain Fleet</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-blue-50/90 border border-blue-200/70 text-blue-800 text-[11px] font-semibold">
+                        <span>Wholesale Ice Cream SKUs</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-indigo-50/90 border border-indigo-200/70 text-indigo-800 text-[11px] font-semibold">
+                        <span>24-Hour Dispatch</span>
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-teal-50/90 border border-teal-200/70 text-teal-800 text-[11px] font-semibold">
+                        <Wifi className="w-3.5 h-3.5 text-teal-600" />
+                        <span>High-Speed Fiber</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-blue-50/90 border border-blue-200/70 text-blue-800 text-[11px] font-semibold">
+                        <Shield className="w-3.5 h-3.5 text-blue-600" />
+                        <span>Commercial CCTV</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-indigo-50/90 border border-indigo-200/70 text-indigo-800 text-[11px] font-semibold">
+                        <Building className="w-3.5 h-3.5 text-indigo-600" />
+                        <span>Enterprise IT</span>
+                      </span>
+                    </>
+                  )}
                 </div>
 
                 <p className="text-xs sm:text-sm text-slate-500 max-w-lg mx-auto leading-relaxed font-medium">
@@ -683,26 +711,28 @@ export const CustomerChoiceModal: React.FC<CustomerChoiceModalProps> = ({
                         Create a New Account
                       </h5>
                       <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                        Create your verified profile to apply for broadband and security installations.
+                        {effectiveScope === 'am-distributors'
+                          ? 'Create your customer profile to browse ice cream packs and place orders.'
+                          : 'Create your verified profile to apply for broadband and security installations.'}
                       </p>
                     </div>
 
                     <div className="space-y-2 pt-1 text-xs text-slate-600 font-medium">
                       <div className="flex items-center gap-2.5">
                         <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
-                        <span>Instant connection inquiries</span>
+                        <span>{effectiveScope === 'am-distributors' ? 'Wholesale catalog & quote requests' : 'Instant connection inquiries'}</span>
                       </div>
                       <div className="flex items-center gap-2.5">
                         <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
-                        <span>On-site surveys and consultations</span>
+                        <span>{effectiveScope === 'am-distributors' ? 'Scheduled cold-chain delivery' : 'On-site surveys and consultations'}</span>
                       </div>
                       <div className="flex items-center gap-2.5">
                         <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
-                        <span>Transparent corporate pricing</span>
+                        <span>{effectiveScope === 'am-distributors' ? 'GST tax invoices & quick reorder' : 'Transparent corporate pricing'}</span>
                       </div>
                       <div className="flex items-center gap-2.5">
                         <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
-                        <span>Dedicated priority onboarding</span>
+                        <span>{effectiveScope === 'am-distributors' ? 'Deep freezer & stock support' : 'Dedicated priority onboarding'}</span>
                       </div>
                     </div>
                   </div>
@@ -1003,7 +1033,9 @@ export const CustomerChoiceModal: React.FC<CustomerChoiceModalProps> = ({
                     New Customer Registration
                   </h4>
                   <p className="text-xs text-slate-500">
-                    Create your account with your service address for fast broadband provisioning.
+                    {effectiveScope === 'am-distributors'
+                      ? 'Register your A.M. Distributors account for wholesale & retail orders.'
+                      : 'Create your account with your service address for fast broadband provisioning.'}
                   </p>
                 </div>
                 <button
@@ -1018,6 +1050,39 @@ export const CustomerChoiceModal: React.FC<CustomerChoiceModalProps> = ({
                   <span>Back</span>
                 </button>
               </div>
+
+              {effectiveScope === 'am-distributors' && (
+                <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 space-y-3">
+                  <label className="flex items-center gap-2.5 cursor-pointer text-xs sm:text-sm font-bold text-emerald-900">
+                    <input
+                      type="checkbox"
+                      checked={isRetailerReg}
+                      onChange={(e) => setIsRetailerReg(e.target.checked)}
+                      className="w-4 h-4 rounded text-emerald-600"
+                    />
+                    Are you a Retailer? Register as Retailer
+                  </label>
+                  {isRetailerReg && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                      <input
+                        type="text"
+                        required
+                        placeholder="Shop / Business Name *"
+                        value={regBusinessName}
+                        onChange={(e) => setRegBusinessName(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg border border-emerald-200 bg-white text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="GSTIN (Optional)"
+                        value={regGstin}
+                        onChange={(e) => setRegGstin(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg border border-emerald-200 bg-white text-xs"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Personal Details */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -1252,8 +1317,16 @@ export const CustomerChoiceModal: React.FC<CustomerChoiceModalProps> = ({
                       onChange={e => setRegConfirmPassword(e.target.value)}
                       required
                       minLength={6}
-                      className="w-full pl-9 pr-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b2545] focus:bg-white transition-colors"
+                      className="w-full pl-9 pr-9 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b2545] focus:bg-white transition-colors"
                     />
+                    <button
+                      type="button"
+                      onClick={() => setShowRegPassword(!showRegPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      tabIndex={-1}
+                    >
+                      {showRegPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
                   </div>
                 </div>
               </div>

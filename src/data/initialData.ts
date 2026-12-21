@@ -49,7 +49,7 @@ export const DEFAULT_PARENT_SECTIONS = [
   { id: 'sec-cctv', name: 'CCTV Surveillance Showcase (P8)', order: 7, visible: true },
   { id: 'sec-fiber', name: 'Fiber Internet & Connectivity Showcase (P9)', order: 8, visible: true },
   { id: 'sec-networking', name: 'Enterprise IT Networking Showcase (P10)', order: 9, visible: true },
-  { id: 'sec-broadband', name: 'High-Speed Broadband Infrastructure & Tariffs', order: 10, visible: true },
+  { id: 'sec-broadband', name: 'High-Speed Broadband Infrastructure & Tariffs', order: 4.5, visible: true },
   { id: 'sec-where-used', name: 'Where We Provide Services (P12)', order: 11, visible: true },
   { id: 'sec-why-choose', name: 'Why Organizations Choose Nexalus', order: 12, visible: true },
   { id: 'sec-consultation', name: 'Free Engineering Consultation Callout', order: 13, visible: true },

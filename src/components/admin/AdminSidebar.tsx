@@ -1,5 +1,6 @@
 import React from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
+import { getCachedUsers } from '../../firebase/services';
 import { useAuth } from '../../context/AuthContext';
 import { AdminConsoleMode } from './AdminLayout';
 import {
@@ -167,6 +168,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
               Catalog &amp; Operations
             </div>
             <div className="space-y-1">
+              {activeConsole !== 'master' && (
               <NavLink
                 to={getConsoleLink('/admin/products')}
                 onClick={onClose}
@@ -181,7 +183,9 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                 <Package className="w-4 h-4" />
                 Products Catalog
               </NavLink>
+              )}
 
+              {activeConsole !== 'master' && (
               <NavLink
                 to={getConsoleLink('/admin/categories')}
                 onClick={onClose}
@@ -196,6 +200,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                 <Layers className="w-4 h-4" />
                 Product Categories
               </NavLink>
+              )}
 
               {!isAmConsole && !isInnovationsConsole && (
                 <NavLink
@@ -214,6 +219,8 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                 </NavLink>
               )}
 
+              {activeConsole !== 'master' && (
+              <>
               <NavLink
                 to={getConsoleLink('/admin/orders')}
                 onClick={onClose}
@@ -270,6 +277,8 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                 <BarChart3 className="w-4 h-4 text-blue-600" />
                 <span>Sales Reports &amp; P&amp;L</span>
               </NavLink>
+              </>
+              )}
 
               <NavLink
                 to={getConsoleLink('/admin/receipt-settings')}
@@ -336,6 +345,23 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                 <MapPin className="w-4 h-4" />
                 Service Areas &amp; Coverage
               </NavLink>
+
+              {(isAmConsole || activeConsole === 'master') && (
+                <NavLink
+                  to={getConsoleLink('/admin/routes-vehicles')}
+                  onClick={onClose}
+                  className={({ isActive }) =>
+                    `flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-bold transition-all ${
+                      isActive
+                        ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/20'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    }`
+                  }
+                >
+                  <MapPin className="w-4 h-4" />
+                  Routes &amp; Vehicles
+                </NavLink>
+              )}
             </div>
           </div>
 
@@ -403,7 +429,17 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                   }
                 >
                   <UserCheck className="w-4 h-4 text-emerald-500" />
-                  <span>Customer Logins &amp; Accounts</span>
+                  <span className="flex-1">Customer &amp; Retailer Logins</span>
+                  {(() => {
+                    const pendingCount = getCachedUsers().filter(
+                      u => u.accountType === 'retailer' && (u.retailerStatus === 'pending' || !u.retailerStatus)
+                    ).length;
+                    return pendingCount > 0 ? (
+                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-amber-500 text-white">
+                        {pendingCount}
+                      </span>
+                    ) : null;
+                  })()}
                 </NavLink>
               )}
             </div>

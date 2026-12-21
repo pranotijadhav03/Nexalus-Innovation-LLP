@@ -85,20 +85,6 @@ export const Footer: React.FC = () => {
             <p className="text-xs text-slate-400 leading-relaxed max-w-sm">
               Your trusted enterprise technology infrastructure partner across Maharashtra. Providing turnkey solutions in 4K CCTV surveillance grids, symmetrical optical fiber leased lines, managed Layer-2/3 switching, and certified AMC maintenance.
             </p>
-            <div className="space-y-2 text-xs pt-2">
-              <div className="flex items-start gap-2.5">
-                <MapPin className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
-                <span>{seo.address || 'Nexalus Innovations LLP, Corporate Operations, Maharashtra, India'}</span>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <Phone className="w-4 h-4 text-blue-400 shrink-0" />
-                <span>{seo.contactPhone || '+91 9158886444 / +91 9822334455'}</span>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <Mail className="w-4 h-4 text-blue-400 shrink-0" />
-                <span>{seo.contactEmail || 'contact@nexalusinnovations.com'}</span>
-              </div>
-            </div>
 
             {/* Official Social Media Presence */}
             <div className="pt-3">
@@ -169,78 +155,12 @@ export const Footer: React.FC = () => {
             </div>
           </div>
 
-          {/* Core Services */}
-          <div>
-            <h5 className="font-bold text-sky-400 text-xs uppercase tracking-wider mb-4 flex items-center gap-1.5">
-              <Shield className="w-3.5 h-3.5" /> Core Services
-            </h5>
-            <ul className="space-y-2.5 text-xs">
-              <li>
-                <Link to="/services" className="hover:text-white transition-colors">4K Commercial CCTV Surveillance</Link>
-              </li>
-              <li>
-                <Link to="/services" className="hover:text-white transition-colors">Gigabit Optical Fiber Internet</Link>
-              </li>
-              <li>
-                <Link to="/services" className="hover:text-white transition-colors">Layer-2/3 Managed PoE+ Switching</Link>
-              </li>
-              <li>
-                <Link to="/services" className="hover:text-white transition-colors">Server Rack Cabling &amp; Setup</Link>
-              </li>
-              <li>
-                <Link to="/services" className="hover:text-white transition-colors">Cat6A Fluke Structured Cabling</Link>
-              </li>
-              <li>
-                <Link to="/services" className="hover:text-white transition-colors">Annual Maintenance Contracts (AMC)</Link>
-              </li>
-            </ul>
-          </div>
-
-          {/* Hardware Catalog */}
-          <div>
-            <h5 className="font-bold text-blue-400 text-xs uppercase tracking-wider mb-4 flex items-center gap-1.5">
-              <Server className="w-3.5 h-3.5" /> Hardware Products
-            </h5>
-            <ul className="space-y-2.5 text-xs">
-              <li>
-                <Link to="/products" className="hover:text-white transition-colors">4K IP Bullet &amp; Dome Cameras</Link>
-              </li>
-              <li>
-                <Link to="/products" className="hover:text-white transition-colors">Gigabit Fiber ONT &amp; Routers</Link>
-              </li>
-              <li>
-                <Link to="/products" className="hover:text-white transition-colors">Managed PoE+ Gigabit Switches</Link>
-              </li>
-              <li>
-                <Link to="/products" className="hover:text-white transition-colors">Next-Gen UTM Firewalls</Link>
-              </li>
-              <li>
-                <Link to="/products" className="hover:text-white transition-colors">Multi-Bay High-Capacity NVRs</Link>
-              </li>
-              <li>
-                <Link to="/products" className="hover:text-white transition-colors font-semibold text-sky-400">View All Products →</Link>
-              </li>
-            </ul>
-          </div>
-
           {/* Quick Links */}
           <div>
             <h5 className="font-bold text-indigo-400 text-xs uppercase tracking-wider mb-4 flex items-center gap-1.5">
               <Wifi className="w-3.5 h-3.5" /> Corporate Desk
             </h5>
             <ul className="space-y-2.5 text-xs">
-              <li>
-                <Link to="/about" className="hover:text-white transition-colors">About Nexalus LLP</Link>
-              </li>
-              <li>
-                <Link to="/services" className="hover:text-white transition-colors">Engineering Services</Link>
-              </li>
-              <li>
-                <Link to="/products" className="hover:text-white transition-colors">Commercial Hardware</Link>
-              </li>
-              <li>
-                <Link to="/plans" className="hover:text-white transition-colors">Broadband Plans &amp; Pricing</Link>
-              </li>
               <li>
                 <Link to="/quote" className="hover:text-white transition-colors text-blue-400 font-semibold">Request Quotation</Link>
               </li>
@@ -259,6 +179,27 @@ export const Footer: React.FC = () => {
               </li>
             </ul>
           </div>
+
+          {/* Contact & Operations */}
+          <div>
+            <h5 className="font-bold text-sky-400 text-xs uppercase tracking-wider mb-4 flex items-center gap-1.5">
+              <Phone className="w-3.5 h-3.5" /> Contact &amp; Operations
+            </h5>
+            <div className="space-y-3 text-xs text-slate-300">
+              <div className="flex items-start gap-2.5">
+                <MapPin className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
+                <span>{seo.address || 'Nexalus Innovations LLP, Corporate Operations, Maharashtra, India'}</span>
+              </div>
+              <div className="flex items-center gap-2.5">
+                <Phone className="w-4 h-4 text-blue-400 shrink-0" />
+                <span>{seo.contactPhone || '+91 9158886444 / +91 9822334455'}</span>
+              </div>
+              <div className="flex items-center gap-2.5">
+                <Mail className="w-4 h-4 text-blue-400 shrink-0" />
+                <span>{seo.contactEmail || 'contact@nexalusinnovations.com'}</span>
+              </div>
+            </div>
+          </div>
         </div>
 
         {/* Corporate Legal & Links */}
@@ -274,8 +215,6 @@ export const Footer: React.FC = () => {
             <Link to="/services" className="text-slate-400 hover:text-white font-medium">Services</Link>
             <span className="text-slate-700">•</span>
             <Link to="/plans" className="text-slate-400 hover:text-white font-medium">Plans &amp; Pricing</Link>
-            <span className="text-slate-700">•</span>
-            <Link to="/products" className="text-slate-400 hover:text-white font-medium">Products</Link>
             <span className="text-slate-700">•</span>
             <Link to="/quote" className="text-blue-400 hover:text-blue-300 font-semibold">Get a Quote</Link>
             <span className="text-slate-700">•</span>

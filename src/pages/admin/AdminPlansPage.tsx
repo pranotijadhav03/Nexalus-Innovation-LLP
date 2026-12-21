@@ -556,7 +556,7 @@ export const AdminPlansPage: React.FC = () => {
   };
 
   const getProviderTabTitle = (tab: ActiveTab) => {
-    if (tab === 'one-broadband') return 'One Broadband (FTTH)';
+    if (tab === 'one-broadband') return 'Nexalus Broadband';
     const found = providers.find(p => p.id === tab);
     if (found) return found.name;
     switch (tab) {
@@ -664,21 +664,38 @@ export const AdminPlansPage: React.FC = () => {
           );
         })}
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('one-broadband')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-            activeTab === 'one-broadband'
-              ? 'bg-white text-teal-700 shadow-sm border border-slate-200/60'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
-          }`}
-        >
-          <span className="w-2.5 h-2.5 rounded-full bg-teal-600"></span>
-          <span>One Broadband (Legacy)</span>
-          <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-teal-100 text-teal-800 font-bold">
-            {oneBroadbandPlans.length} Plans
-          </span>
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setActiveTab('one-broadband')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+              activeTab === 'one-broadband'
+                ? 'bg-white text-teal-700 shadow-sm border border-slate-200/60'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+            }`}
+          >
+            <span className="w-2.5 h-2.5 rounded-full bg-teal-600"></span>
+            <span>Nexalus Broadband</span>
+            {providers.find(p => p.id === 'one-broadband')?.enabled === false && (
+              <span className="px-1.5 py-0.2 rounded-md text-[10px] bg-slate-200 text-slate-600 font-bold">
+                Hidden
+              </span>
+            )}
+            <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-teal-100 text-teal-800 font-bold">
+              {oneBroadbandPlans.length} Plans
+            </span>
+          </button>
+          {activeTab === 'one-broadband' && (
+            <button
+              type="button"
+              onClick={() => openEditProviderModal(providers.find(p => p.id === 'one-broadband') || { id: 'one-broadband', name: 'Nexalus Broadband', slug: 'one-broadband', enabled: true, displayOrder: 99, createdAt: '', updatedAt: '' })}
+              title="Edit Provider"
+              className="p-1.5 text-slate-400 hover:text-teal-600 hover:bg-white rounded-lg transition-colors cursor-pointer"
+            >
+              <Edit2 className="w-3 h-3" />
+            </button>
+          )}
+        </div>
 
         <button
           type="button"
@@ -1211,7 +1228,7 @@ export const AdminPlansPage: React.FC = () => {
       <Modal
         isOpen={isOneModalOpen}
         onClose={() => !isSaving && setIsOneModalOpen(false)}
-        title={editingOnePlan ? 'Edit One Broadband Plan' : 'Create One Broadband Plan'}
+        title={editingOnePlan ? 'Edit Nexalus Broadband Plan' : 'Create Nexalus Broadband Plan'}
         maxWidth="4xl"
       >
         <form onSubmit={handleSaveOnePlan} className="space-y-4">

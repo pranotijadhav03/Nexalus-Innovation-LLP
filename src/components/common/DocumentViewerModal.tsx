@@ -288,35 +288,71 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 bg-white">
-                    <tr className="hover:bg-slate-50/50">
-                      <td className="py-4 px-4 text-center font-mono font-bold text-slate-500">01</td>
-                      <td className="py-4 px-4">
-                        <div className="font-bold text-sm text-slate-900">{order.planName}</div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">High-Speed Fiber-Optic Broadband Connection</div>
-                      </td>
-                      <td className="py-4 px-4 font-semibold text-slate-700">{order.providerName}</td>
-                      <td className="py-4 px-4">
-                        <span className="font-extrabold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded text-xs">
-                          {order.speed}
-                        </span>
-                      </td>
-                      <td className="py-4 px-4 capitalize font-medium text-slate-700">
-                        {order.billingPeriod.replace(/_/g, ' ')}
-                      </td>
-                      <td className="py-4 px-4 text-right font-black text-slate-900 text-sm">
-                        {priceFormatted}
-                      </td>
-                    </tr>
-                    <tr className="hover:bg-slate-50/50 bg-slate-50/20">
-                      <td className="py-3 px-4 text-center font-mono font-bold text-slate-400">02</td>
-                      <td className="py-3 px-4" colSpan={4}>
-                        <span className="font-semibold text-slate-800">Standard Optical FTTH Line Drop, ONU Modem Setup &amp; Verification</span>
-                        <div className="text-[10px] text-emerald-600 font-medium">Standard installation included with broadband commitment</div>
-                      </td>
-                      <td className="py-3 px-4 text-right font-bold text-emerald-600 text-xs">
-                        Included (₹0.00)
-                      </td>
-                    </tr>
+                    {(() => {
+                      const isChildCompanyOrder =
+                        order.brandId === 'am-distributors' ||
+                        order.companyId === 'am-distributors' ||
+                        order.brandId === 'nexalus-innovations' ||
+                        order.companyId === 'nexalus-innovations';
+                      if (isChildCompanyOrder && order.items && order.items.length > 0) {
+                        return order.items.map((item, idx) => (
+                          <tr key={idx} className="hover:bg-slate-50/50">
+                            <td className="py-4 px-4 text-center font-mono font-bold text-slate-500">
+                              {String(idx + 1).padStart(2, '0')}
+                            </td>
+                            <td className="py-4 px-4">
+                              <div className="font-bold text-sm text-slate-900">{item.planName}</div>
+                              <div className="text-[11px] text-slate-500 mt-0.5">Qty: {item.quantity} × ₹{item.unitPrice}</div>
+                            </td>
+                            <td className="py-4 px-4 font-semibold text-slate-700">{order.providerName}</td>
+                            <td className="py-4 px-4 text-xs font-bold text-slate-700">{item.quantity} Units</td>
+                            <td className="py-4 px-4 capitalize font-medium text-slate-700">
+                              {order.billingPeriod.replace(/_/g, ' ')}
+                            </td>
+                            <td className="py-4 px-4 text-right font-black text-slate-900 text-sm">
+                              ₹{Number(item.totalPrice).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                            </td>
+                          </tr>
+                        ));
+                      }
+                      return (
+                        <>
+                          <tr className="hover:bg-slate-50/50">
+                            <td className="py-4 px-4 text-center font-mono font-bold text-slate-500">01</td>
+                            <td className="py-4 px-4">
+                              <div className="font-bold text-sm text-slate-900">{order.planName}</div>
+                              {!isChildCompanyOrder && (
+                                <div className="text-[11px] text-slate-500 mt-0.5">High-Speed Fiber-Optic Broadband Connection</div>
+                              )}
+                            </td>
+                            <td className="py-4 px-4 font-semibold text-slate-700">{order.providerName}</td>
+                            <td className="py-4 px-4">
+                              <span className="font-extrabold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded text-xs">
+                                {order.speed}
+                              </span>
+                            </td>
+                            <td className="py-4 px-4 capitalize font-medium text-slate-700">
+                              {order.billingPeriod.replace(/_/g, ' ')}
+                            </td>
+                            <td className="py-4 px-4 text-right font-black text-slate-900 text-sm">
+                              {priceFormatted}
+                            </td>
+                          </tr>
+                          {!isChildCompanyOrder && (
+                            <tr className="hover:bg-slate-50/50 bg-slate-50/20">
+                              <td className="py-3 px-4 text-center font-mono font-bold text-slate-400">02</td>
+                              <td className="py-3 px-4" colSpan={4}>
+                                <span className="font-semibold text-slate-800">Standard Optical FTTH Line Drop, ONU Modem Setup &amp; Verification</span>
+                                <div className="text-[10px] text-emerald-600 font-medium">Standard installation included with broadband commitment</div>
+                              </td>
+                              <td className="py-3 px-4 text-right font-bold text-emerald-600 text-xs">
+                                Included (₹0.00)
+                              </td>
+                            </tr>
+                          )}
+                        </>
+                      );
+                    })()}
                   </tbody>
                 </table>
               </div>

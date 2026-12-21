@@ -265,26 +265,50 @@ export function generateBookingSlipHtml(order: PlanOrder, customSettings?: Recei
             </tr>
           </thead>
           <tbody>
-            <tr style="background:#ffffff; border-bottom:1px solid #e2e8f0;">
-              <td style="padding:7px 10px; font-size:10.5px; text-align:center; color:#64748b; font-weight:600;">1</td>
-              <td style="padding:7px 10px; font-size:11px;">
-                <strong style="color:#0f172a; font-size:11.5px;">${order.planName}</strong>
-                <div style="font-size:9.5px; color:#64748b; margin-top:1px;">
-                  High-Speed Optical Fiber Internet (Truly Unlimited Data &amp; Wi-Fi Access)
-                </div>
-              </td>
-              <td style="padding:7px 10px; font-size:10.5px; font-weight:600; color:#334155;">${order.providerName}</td>
-              <td style="padding:7px 10px; font-size:10.5px; font-weight:800; color:#2563eb; text-align:center;">${order.speed}</td>
-              <td style="padding:7px 10px; font-size:10.5px; text-transform:capitalize; color:#334155; text-align:center;">${order.billingPeriod.replace(/_/g, ' ')}</td>
-              <td style="padding:7px 10px; font-size:11.5px; font-weight:800; color:#0f172a; text-align:right;">${priceFormatted}</td>
-            </tr>
-            <tr style="background:#f8fafc; border-bottom:1px solid #e2e8f0;">
-              <td style="padding:6px 10px; font-size:10px; text-align:center; color:#64748b; font-weight:600;">2</td>
-              <td style="padding:6px 10px; font-size:10px; color:#475569;" colSpan="4">
-                Standard Optical FTTH Line Drop, ONU Modem Setup &amp; Verification
-              </td>
-              <td style="padding:6px 10px; font-size:10.5px; font-weight:700; color:#16a34a; text-align:right;">Included (₹0.00)</td>
-            </tr>
+            ${(() => {
+              const isChildCompanyOrder =
+                order.brandId === 'am-distributors' ||
+                order.companyId === 'am-distributors' ||
+                order.brandId === 'nexalus-innovations' ||
+                order.companyId === 'nexalus-innovations';
+              if (isChildCompanyOrder && order.items && order.items.length > 0) {
+                return order.items.map((item, idx) => `
+                  <tr style="background:#ffffff; border-bottom:1px solid #e2e8f0;">
+                    <td style="padding:7px 10px; font-size:10.5px; text-align:center; color:#64748b; font-weight:600;">${idx + 1}</td>
+                    <td style="padding:7px 10px; font-size:11px;">
+                      <strong style="color:#0f172a; font-size:11.5px;">${item.planName}</strong>
+                      <div style="font-size:9.5px; color:#64748b; margin-top:1px;">Qty: ${item.quantity} × ₹${item.unitPrice}</div>
+                    </td>
+                    <td style="padding:7px 10px; font-size:10.5px; font-weight:600; color:#334155;">${order.providerName}</td>
+                    <td style="padding:7px 10px; font-size:10.5px; font-weight:800; color:#2563eb; text-align:center;">${item.quantity} Units</td>
+                    <td style="padding:7px 10px; font-size:10.5px; text-transform:capitalize; color:#334155; text-align:center;">${order.billingPeriod.replace(/_/g, ' ')}</td>
+                    <td style="padding:7px 10px; font-size:11.5px; font-weight:800; color:#0f172a; text-align:right;">₹${Number(item.totalPrice).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                  </tr>
+                `).join('');
+              }
+              return `
+                <tr style="background:#ffffff; border-bottom:1px solid #e2e8f0;">
+                  <td style="padding:7px 10px; font-size:10.5px; text-align:center; color:#64748b; font-weight:600;">1</td>
+                  <td style="padding:7px 10px; font-size:11px;">
+                    <strong style="color:#0f172a; font-size:11.5px;">${order.planName}</strong>
+                    ${!isChildCompanyOrder ? '<div style="font-size:9.5px; color:#64748b; margin-top:1px;">High-Speed Optical Fiber Internet (Truly Unlimited Data &amp; Wi-Fi Access)</div>' : ''}
+                  </td>
+                  <td style="padding:7px 10px; font-size:10.5px; font-weight:600; color:#334155;">${order.providerName}</td>
+                  <td style="padding:7px 10px; font-size:10.5px; font-weight:800; color:#2563eb; text-align:center;">${order.speed}</td>
+                  <td style="padding:7px 10px; font-size:10.5px; text-transform:capitalize; color:#334155; text-align:center;">${order.billingPeriod.replace(/_/g, ' ')}</td>
+                  <td style="padding:7px 10px; font-size:11.5px; font-weight:800; color:#0f172a; text-align:right;">${priceFormatted}</td>
+                </tr>
+                ${!isChildCompanyOrder ? `
+                <tr style="background:#f8fafc; border-bottom:1px solid #e2e8f0;">
+                  <td style="padding:6px 10px; font-size:10px; text-align:center; color:#64748b; font-weight:600;">2</td>
+                  <td style="padding:6px 10px; font-size:10px; color:#475569;" colSpan="4">
+                    Standard Optical FTTH Line Drop, ONU Modem Setup &amp; Verification
+                  </td>
+                  <td style="padding:6px 10px; font-size:10.5px; font-weight:700; color:#16a34a; text-align:right;">Included (₹0.00)</td>
+                </tr>
+                ` : ''}
+              `;
+            })()}
           </tbody>
         </table>
 

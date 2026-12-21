@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { db } from '../../firebase/config';
+import { doc, updateDoc } from 'firebase/firestore';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -48,9 +50,11 @@ export const AdminUsersPage: React.FC = () => {
   const { success, error } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  // Tab: 'customers' or 'staff'
-  const activeTab = searchParams.get('tab') === 'staff' ? 'staff' : 'customers';
-  const setActiveTab = (tab: 'customers' | 'staff') => {
+  // Tab: 'customers', 'retailers', or 'staff'
+  const rawTab = searchParams.get('tab');
+  const activeTab: 'customers' | 'retailers' | 'staff' =
+    rawTab === 'staff' ? 'staff' : rawTab === 'retailers' ? 'retailers' : 'customers';
+  const setActiveTab = (tab: 'customers' | 'retailers' | 'staff') => {
     const params = new URLSearchParams(searchParams);
     params.set('tab', tab);
     setSearchParams(params);
@@ -98,6 +102,9 @@ export const AdminUsersPage: React.FC = () => {
   const [address, setAddress] = useState('');
   const [city, setCity] = useState('Sangli');
   const [pincode, setPincode] = useState('416415');
+  const [addIsRetailer, setAddIsRetailer] = useState(false);
+  const [addBusinessName, setAddBusinessName] = useState('');
+  const [addGstin, setAddGstin] = useState('');
   const [isProvisioning, setIsProvisioning] = useState(false);
 
   // Success Credentials Dialog
@@ -282,6 +289,14 @@ export const AdminUsersPage: React.FC = () => {
       error('Validation Error', 'Password is required and must be at least 6 characters.');
       return;
     }
+    if (addMode === 'customer' && phone.trim() && !/^\d{10}$/.test(phone.trim())) {
+      error('Validation Error', 'Please enter a valid 10-digit mobile number.');
+      return;
+    }
+    if (addMode === 'customer' && pincode.trim() && !/^\d{6}$/.test(pincode.trim())) {
+      error('Validation Error', 'Please enter a valid 6-digit PIN code.');
+      return;
+    }
 
     setIsProvisioning(true);
     try {
@@ -322,6 +337,21 @@ export const AdminUsersPage: React.FC = () => {
         deliveryAddress
       });
 
+      const extraUpdates: Record<string, any> = {
+        createdPassword: password.trim()
+      };
+      if (addMode === 'customer' && addIsRetailer) {
+        extraUpdates.accountType = 'retailer';
+        extraUpdates.retailerStatus = 'approved';
+        extraUpdates.businessName = addBusinessName.trim() || displayName.trim();
+        extraUpdates.gstin = addGstin.trim();
+        extraUpdates.city = city.trim();
+      }
+      if (db) {
+        await updateDoc(doc(db, 'users', result.user.uid), extraUpdates);
+      }
+      Object.assign(result.user, extraUpdates);
+
       setUsers(prev => {
         const idx = prev.findIndex(u => u.uid === result.user.uid || u.email.toLowerCase() === targetEmail);
         if (idx >= 0) {
@@ -338,7 +368,7 @@ export const AdminUsersPage: React.FC = () => {
         email: targetEmail,
         password: password.trim(),
         role: role === 'customer'
-          ? 'Customer'
+          ? (addIsRetailer ? 'Retailer' : 'Customer')
           : role === 'super_admin'
           ? 'Corporate Super Admin'
           : role === 'innovations_admin'
@@ -477,10 +507,25 @@ Login URL: ${loginUrl}
             icon={<UserPlus className="w-4 h-4" />}
             onClick={() => openCreateModal('customer')}
           >
-            Register Customer
+            Register New User
           </Button>
 
-          {isSuperAdmin && (
+          {(isSuperAdmin || isAmAdmin) && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('retailers')}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+              activeTab === 'retailers'
+                ? 'bg-white text-emerald-700 shadow-sm border border-slate-200/80'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+            }`}
+          >
+            <UserCheck className="w-4 h-4" />
+            <span>Retailer Approvals ({customerUsers.filter(u => u.accountType === 'retailer').length})</span>
+          </button>
+        )}
+
+        {isSuperAdmin && (
             <Button
               variant="primary"
               size="sm"
@@ -508,6 +553,21 @@ Login URL: ${loginUrl}
           <span>Registered Customers &amp; Login History ({customerUsers.length})</span>
         </button>
 
+        {(isSuperAdmin || isAmAdmin) && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('retailers')}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+              activeTab === 'retailers'
+                ? 'bg-white text-emerald-700 shadow-sm border border-slate-200/80'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+            }`}
+          >
+            <UserCheck className="w-4 h-4" />
+            <span>Retailer Approvals ({customerUsers.filter(u => u.accountType === 'retailer').length})</span>
+          </button>
+        )}
+
         {isSuperAdmin && (
           <button
             type="button"
@@ -523,6 +583,110 @@ Login URL: ${loginUrl}
           </button>
         )}
       </div>
+
+      {/* TAB: RETAILER APPROVALS */}
+      {activeTab === 'retailers' && (isSuperAdmin || isAmAdmin) && (
+        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+          <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+            <div>
+              <h3 className="text-base font-bold text-slate-900">A.M. Distributors Retailer Approvals</h3>
+              <p className="text-xs text-slate-500">Approve or reject registered retailers before they can access their Retailer Dashboard.</p>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-slate-50 text-xs uppercase text-slate-500 font-bold">
+                <tr>
+                  <th className="px-4 py-3">Business / Retailer</th>
+                  <th className="px-4 py-3">Contact</th>
+                  <th className="px-4 py-3">GSTIN / City</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {customerUsers.filter(u => u.accountType === 'retailer').length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-8 text-center text-slate-500 text-sm">
+                      No retailer applications found.
+                    </td>
+                  </tr>
+                ) : (
+                  customerUsers
+                    .filter(u => u.accountType === 'retailer')
+                    .map(r => (
+                      <tr key={r.uid} className="hover:bg-slate-50">
+                        <td className="px-4 py-3">
+                          <div className="font-bold text-slate-900">{r.businessName || r.displayName}</div>
+                          <div className="text-xs text-slate-500">{r.displayName}</div>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-slate-600">
+                          <div>{r.email}</div>
+                          <div>{r.phone}</div>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-slate-600">
+                          <div>{r.gstin || '—'}</div>
+                          <div>{r.city || r.deliveryAddress?.city || '—'}</div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className={`px-2.5 py-1 rounded-full text-xs font-bold capitalize ${
+                            r.retailerStatus === 'approved'
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : r.retailerStatus === 'rejected'
+                              ? 'bg-rose-100 text-rose-700'
+                              : 'bg-amber-100 text-amber-700'
+                          }`}>
+                            {r.retailerStatus || 'pending'}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right space-x-2">
+                          {r.retailerStatus !== 'approved' && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  if (db) {
+                                    await updateDoc(doc(db, 'users', r.uid), { retailerStatus: 'approved', updatedAt: new Date().toISOString() });
+                                  }
+                                  setUsers(prev => prev.map(u => u.uid === r.uid ? { ...u, retailerStatus: 'approved' } : u));
+                                  success('Approved', `${r.businessName || r.displayName} approved as Retailer.`);
+                                } catch (err: any) {
+                                  error('Error', err.message || 'Could not approve retailer.');
+                                }
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700"
+                            >
+                              Approve
+                            </button>
+                          )}
+                          {r.retailerStatus !== 'rejected' && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  if (db) {
+                                    await updateDoc(doc(db, 'users', r.uid), { retailerStatus: 'rejected', updatedAt: new Date().toISOString() });
+                                  }
+                                  setUsers(prev => prev.map(u => u.uid === r.uid ? { ...u, retailerStatus: 'rejected' } : u));
+                                  success('Rejected', `${r.businessName || r.displayName} rejected.`);
+                                } catch (err: any) {
+                                  error('Error', err.message || 'Could not reject retailer.');
+                                }
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold hover:bg-rose-100"
+                            >
+                              Reject
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* TAB 1: REGISTERED CUSTOMERS */}
       {activeTab === 'customers' && (
@@ -607,13 +771,17 @@ Login URL: ${loginUrl}
                       const scopedSubscriberId = cust.companyProfiles?.[activeCompanyScope]?.subscriberId || cust.subscriberId;
                       const scopedAddress = cust.companyProfiles?.[activeCompanyScope]?.deliveryAddress || cust.deliveryAddress;
                       return (
-                      <tr key={cust.uid} className="hover:bg-slate-50/70 transition-colors">
+                      <tr
+                        key={cust.uid}
+                        onClick={() => setInspectCustomer(cust)}
+                        className="hover:bg-slate-50/70 transition-colors cursor-pointer"
+                      >
                         <td className="py-4 px-4 sm:px-6">
                           <div className="flex items-center gap-2">
                             <div className="font-bold text-slate-900">{cust.displayName}</div>
-                            {scopedSubscriberId && (
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-100 text-slate-600 border border-slate-200">
-                                {scopedSubscriberId}
+                            {cust.accountType === 'retailer' && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                Retailer
                               </span>
                             )}
                           </div>
@@ -663,8 +831,38 @@ Login URL: ${loginUrl}
                           )}
                         </td>
 
-                        <td className="py-4 px-4 whitespace-nowrap">
-                          {cust.active ? (
+                        <td className="py-4 px-4 whitespace-nowrap" onClick={e => e.stopPropagation()}>
+                          {cust.accountType === 'retailer' ? (
+                            <select
+                              value={cust.retailerStatus || 'pending'}
+                              onChange={async (e) => {
+                                const nextStatus = e.target.value as 'pending' | 'approved' | 'rejected';
+                                try {
+                                  if (db) {
+                                    await updateDoc(doc(db, 'users', cust.uid), {
+                                      retailerStatus: nextStatus,
+                                      updatedAt: new Date().toISOString()
+                                    });
+                                  }
+                                  setUsers(prev => prev.map(u => u.uid === cust.uid ? { ...u, retailerStatus: nextStatus } : u));
+                                  success('Status Updated', `${cust.businessName || cust.displayName} is now ${nextStatus}.`);
+                                } catch (err: any) {
+                                  error('Error', err.message || 'Failed to update retailer status.');
+                                }
+                              }}
+                              className={`text-[11px] font-bold px-2.5 py-1 rounded-full border cursor-pointer focus:outline-none ${
+                                cust.retailerStatus === 'approved'
+                                  ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                                  : cust.retailerStatus === 'rejected'
+                                  ? 'text-rose-700 bg-rose-50 border-rose-200'
+                                  : 'text-amber-700 bg-amber-50 border-amber-200'
+                              }`}
+                            >
+                              <option value="pending">Pending Approval</option>
+                              <option value="approved">Active (Approved)</option>
+                              <option value="rejected">Rejected</option>
+                            </select>
+                          ) : cust.active ? (
                             <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
                               <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Active
                             </span>
@@ -675,7 +873,7 @@ Login URL: ${loginUrl}
                           )}
                         </td>
 
-                        <td className="py-4 px-4 text-right whitespace-nowrap">
+                        <td className="py-4 px-4 text-right whitespace-nowrap" onClick={e => e.stopPropagation()}>
                           <div className="flex items-center justify-end gap-1.5">
                             <Button
                               size="sm"
@@ -772,7 +970,11 @@ Login URL: ${loginUrl}
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredStaff.map(u => (
-                    <tr key={u.uid} className="hover:bg-slate-50/70 transition-colors">
+                    <tr
+                      key={u.uid}
+                      onClick={() => setInspectCustomer(u)}
+                      className="hover:bg-slate-50/70 transition-colors cursor-pointer"
+                    >
                       <td className="py-4 px-4 sm:px-6">
                         <div className="font-bold text-slate-900">{u.displayName}</div>
                         <div className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5 font-mono">
@@ -834,15 +1036,48 @@ Login URL: ${loginUrl}
       <Modal
         isOpen={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}
-        title={addMode === 'customer' ? 'Register New Customer Account' : 'Enroll System Administrator'}
+        title={addMode === 'customer' ? 'Register New User Account' : 'Enroll System Administrator'}
         subtitle={
           addMode === 'customer'
-            ? 'Create a customer profile with login credentials for public portal access.'
+            ? 'Create a customer or retailer profile with login credentials for public portal access.'
             : 'Create an administrator account with access to manage specific company operations.'
         }
         maxWidth="md"
       >
         <form onSubmit={handleCreateUser} className="space-y-4">
+          {addMode === 'customer' && (
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2.5">
+              <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-emerald-900">
+                <input
+                  type="checkbox"
+                  checked={addIsRetailer}
+                  onChange={e => setAddIsRetailer(e.target.checked)}
+                  className="w-4 h-4 rounded text-emerald-600"
+                />
+                Register as Retailer (A.M. Distributors B2B)
+              </label>
+              {addIsRetailer && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input
+                    type="text"
+                    required
+                    placeholder="Shop / Business Name *"
+                    value={addBusinessName}
+                    onChange={e => setAddBusinessName(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-emerald-200 bg-white text-xs"
+                  />
+                  <input
+                    type="text"
+                    placeholder="GSTIN (Optional)"
+                    value={addGstin}
+                    onChange={e => setAddGstin(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-emerald-200 bg-white text-xs"
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
           <Input
             label="Full Name *"
             placeholder="e.g. Sanket Lohar"
@@ -957,9 +1192,10 @@ Login URL: ${loginUrl}
             <div className="space-y-3 pt-2 border-t border-slate-100">
               <Input
                 label="Mobile / Phone Number"
-                placeholder="e.g. +91 9158886444"
+                placeholder="10-digit mobile number"
+                maxLength={10}
                 value={phone}
-                onChange={e => setPhone(e.target.value)}
+                onChange={e => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
               />
 
               <Input
@@ -977,8 +1213,9 @@ Login URL: ${loginUrl}
                 />
                 <Input
                   label="PIN Code"
+                  maxLength={6}
                   value={pincode}
-                  onChange={e => setPincode(e.target.value)}
+                  onChange={e => setPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 />
               </div>
             </div>
@@ -994,7 +1231,7 @@ Login URL: ${loginUrl}
               type="submit"
               isLoading={isProvisioning}
             >
-              {addMode === 'customer' ? 'Create Customer Account' : 'Enroll Administrator'}
+              {addMode === 'customer' ? 'Create User Account' : 'Enroll Administrator'}
             </Button>
           </div>
         </form>
@@ -1091,14 +1328,53 @@ Login URL: ${loginUrl}
                 <span className="font-black text-slate-900 text-sm">{inspectCustomer.displayName}</span>
               </div>
               <div>
-                <span className="font-bold text-slate-400 uppercase text-[10px] block">Account Status</span>
-                <span className="font-bold text-emerald-700">
-                  {inspectCustomer.active ? 'Active Customer Account' : 'Deactivated'}
+                <span className="font-bold text-slate-400 uppercase text-[10px] block mb-1">
+                  {inspectCustomer.accountType === 'retailer' ? 'Retailer Approval Status' : 'Account Status'}
                 </span>
+                {inspectCustomer.accountType === 'retailer' ? (
+                  <select
+                    value={inspectCustomer.retailerStatus || 'pending'}
+                    onChange={async (e) => {
+                      const nextStatus = e.target.value as 'pending' | 'approved' | 'rejected';
+                      try {
+                        if (db) {
+                          await updateDoc(doc(db, 'users', inspectCustomer.uid), {
+                            retailerStatus: nextStatus,
+                            updatedAt: new Date().toISOString()
+                          });
+                        }
+                        setUsers(prev => prev.map(u => u.uid === inspectCustomer.uid ? { ...u, retailerStatus: nextStatus } : u));
+                        setInspectCustomer(prev => prev ? { ...prev, retailerStatus: nextStatus } : null);
+                        success('Status Updated', `Retailer status changed to ${nextStatus}.`);
+                      } catch (err: any) {
+                        error('Error', err.message || 'Failed to update retailer status.');
+                      }
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-white text-xs font-bold text-slate-800 focus:outline-none focus:border-emerald-600"
+                  >
+                    <option value="pending">Pending Approval</option>
+                    <option value="approved">Approved (Active)</option>
+                    <option value="rejected">Rejected</option>
+                  </select>
+                ) : (
+                  <span className="font-bold text-emerald-700">
+                    {inspectCustomer.active ? 'Active Customer Account' : 'Deactivated'}
+                  </span>
+                )}
               </div>
               <div>
                 <span className="font-bold text-slate-400 uppercase text-[10px] block">Email Address</span>
                 <span className="font-semibold text-slate-800">{inspectCustomer.email}</span>
+              </div>
+              <div>
+                <span className="font-bold text-slate-400 uppercase text-[10px] block">Created Password</span>
+                {inspectCustomer.createdPassword ? (
+                  <span className="font-mono font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200 inline-block mt-0.5">
+                    {inspectCustomer.createdPassword}
+                  </span>
+                ) : (
+                  <span className="text-slate-400 italic">Not recorded (created earlier)</span>
+                )}
               </div>
               <div>
                 <span className="font-bold text-slate-400 uppercase text-[10px] block">Phone / Mobile</span>

@@ -151,6 +151,26 @@ export const AdminServicesPage: React.FC = () => {
     setIsModalOpen(true);
   };
 
+  const [isFormModalOpen, setIsFormModalOpen] = useState(false);
+  const openEditFormModal = (service: Service) => {
+    setEditingService(service);
+    setTitle(service.title);
+    setBrandId(service.brandId);
+    setShortDescription(service.shortDescription);
+    setFullDescription(service.fullDescription);
+    setIconName(service.iconName || 'ShieldCheck');
+    setFeatures(service.features || []);
+    setTargetAudience(service.targetAudience.join(', '));
+    setPublished(service.published);
+    setEnquiryEnabled(service.enquiryEnabled !== false);
+    setEnquiryButtonLabel(service.enquiryButtonLabel || 'Request Service Quote');
+    setEnquiryFormTitle(service.enquiryFormTitle || '');
+    setEnquiryFormSubtitle(service.enquiryFormSubtitle || '');
+    setEnquiryPlaceholder(service.enquiryPlaceholder || '');
+    setEnquiryFields(service.enquiryFields || []);
+    setIsFormModalOpen(true);
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !shortDescription.trim()) return;
@@ -181,7 +201,10 @@ export const AdminServicesPage: React.FC = () => {
           enquiryFormTitle: enquiryFormTitle.trim() || undefined,
           enquiryFormSubtitle: enquiryFormSubtitle.trim() || undefined,
           enquiryPlaceholder: enquiryPlaceholder.trim() || undefined,
-          enquiryFields: enquiryFields.filter(f => f.label.trim())
+          enquiryFields: enquiryFields.map(f => ({
+          ...f,
+          options: f.options?.map(o => o.trim()).filter(Boolean)
+        })).filter(f => f.label.trim())
         });
         success('Service Updated', `${title} updated.`);
       } else {
@@ -201,12 +224,16 @@ export const AdminServicesPage: React.FC = () => {
           enquiryFormTitle: enquiryFormTitle.trim() || undefined,
           enquiryFormSubtitle: enquiryFormSubtitle.trim() || undefined,
           enquiryPlaceholder: enquiryPlaceholder.trim() || undefined,
-          enquiryFields: enquiryFields.filter(f => f.label.trim())
+          enquiryFields: enquiryFields.map(f => ({
+          ...f,
+          options: f.options?.map(o => o.trim()).filter(Boolean)
+        })).filter(f => f.label.trim())
         });
         success('Service Created', `${title} added.`);
       }
 
       setIsModalOpen(false);
+      setIsFormModalOpen(false);
       loadData();
     } catch (err: any) {
       error('Failed to save service', err.message);
@@ -428,6 +455,13 @@ export const AdminServicesPage: React.FC = () => {
                     <td className="py-3.5 px-4 text-right">
                       <div className="flex items-center justify-end gap-1.5">
                         <button
+                          onClick={() => openEditFormModal(srv)}
+                          className="px-2.5 py-1 text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg cursor-pointer"
+                          title="Edit Service Enquiry Form"
+                        >
+                          Edit Form
+                        </button>
+                        <button
                           onClick={() => openEditModal(srv)}
                           className="p-1.5 text-slate-500 hover:text-blue-600 rounded-lg cursor-pointer"
                           title="Edit Service"
@@ -454,17 +488,12 @@ export const AdminServicesPage: React.FC = () => {
       <Modal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
-        title={editingService ? 'Edit Service & Enquiry Form' : 'Create New Service & Enquiry Form'}
-        subtitle="Configure service details on the left and customize the customer enquiry form & dropdowns on the right."
-        maxWidth="4xl"
+        title={editingService ? 'Edit Service' : 'Create New Service'}
+        subtitle="Configure core service details and public visibility."
+        maxWidth="lg"
       >
-        <form onSubmit={handleSave} className="space-y-5">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* LEFT COLUMN: Core Service Details */}
-            <div className="lg:col-span-6 space-y-4">
-              <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500 border-b border-slate-100 pb-2">
-                1. Service Details
-              </div>
+        <form onSubmit={handleSave} className="space-y-4">
+          <div className="space-y-4">
               <Input
                 label="Service Title *"
                 placeholder="e.g. Turnkey CCTV Installation & Configuration"
@@ -534,13 +563,35 @@ export const AdminServicesPage: React.FC = () => {
                 value={targetAudience}
                 onChange={e => setTargetAudience(e.target.value)}
               />
-            </div>
+          </div>
 
-            {/* RIGHT COLUMN: Dynamic Enquiry Form Settings */}
-            <div className="lg:col-span-6 space-y-4">
-              <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500 border-b border-slate-100 pb-2">
-                2. Customer Enquiry Form Designer
-              </div>
+          <div className="pt-3 flex items-center justify-between border-t border-slate-100">
+            <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700">
+              <input
+                type="checkbox"
+                checked={published}
+                onChange={e => setPublished(e.target.checked)}
+                className="rounded text-blue-600 w-4 h-4"
+              />
+              Published to Public Site
+            </label>
+            <Button type="submit" variant="primary" isLoading={isSaving}>
+              Save Service
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* SEPARATE SERVICE ENQUIRY FORM MODAL */}
+      <Modal
+        isOpen={isFormModalOpen}
+        onClose={() => setIsFormModalOpen(false)}
+        title={`Edit Enquiry Form — ${editingService?.title || 'Service'}`}
+        subtitle="Customize the customer enquiry form, labels, and custom fields for this service."
+        maxWidth="xl"
+      >
+        <form onSubmit={handleSave} className="space-y-4">
+          <div className="space-y-4">
 
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
             <div className="flex items-center justify-between">
@@ -713,17 +764,14 @@ export const AdminServicesPage: React.FC = () => {
                           <Input
                             label="Dropdown Options (comma-separated)"
                             placeholder="e.g. 4 Cameras, 8 Cameras, 16+ Cameras"
-                            value={(fld.options || []).join(', ')}
+                            value={(fld.options || []).join(',')}
                             onChange={e =>
                               setEnquiryFields(prev =>
                                 prev.map(item =>
                                   item.id === fld.id
                                     ? {
                                         ...item,
-                                        options: e.target.value
-                                          .split(',')
-                                          .map(s => s.trim())
-                                          .filter(Boolean)
+                                        options: e.target.value.split(',')
                                       }
                                     : item
                                 )
@@ -738,21 +786,14 @@ export const AdminServicesPage: React.FC = () => {
               </div>
             )}
           </div>
-            </div>
           </div>
 
-          <div className="pt-3 flex items-center justify-between border-t border-slate-100">
-            <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700">
-              <input
-                type="checkbox"
-                checked={published}
-                onChange={e => setPublished(e.target.checked)}
-                className="rounded text-blue-600 w-4 h-4"
-              />
-              Published to Public Site
-            </label>
+          <div className="pt-3 flex items-center justify-end gap-2 border-t border-slate-100">
+            <Button type="button" variant="outline" onClick={() => setIsFormModalOpen(false)}>
+              Cancel
+            </Button>
             <Button type="submit" variant="primary" isLoading={isSaving}>
-              Save Service
+              Save Form Settings
             </Button>
           </div>
         </form>

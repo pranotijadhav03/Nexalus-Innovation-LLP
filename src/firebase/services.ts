@@ -3686,7 +3686,13 @@ export async function getUsers(): Promise<AdminUser[]> {
               associatedCompanies: sanitized.associatedCompanies || (sanitized.primaryCompany ? [sanitized.primaryCompany] : ['nexalus-llp']),
               companyProfiles: sanitized.companyProfiles || {},
               createdAt: sanitized.createdAt || new Date().toISOString(),
-              lastLogin: sanitized.lastLogin
+              lastLogin: sanitized.lastLogin,
+              accountType: sanitized.accountType,
+              retailerStatus: sanitized.retailerStatus,
+              businessName: sanitized.businessName,
+              gstin: sanitized.gstin,
+              city: sanitized.city,
+              createdPassword: sanitized.createdPassword
             });
           }
         });
@@ -4500,6 +4506,11 @@ export async function registerCustomer(data: CustomerRegistrationData): Promise<
       email: cleanEmail,
       role: 'customer',
       phone,
+      ...(data.accountType ? { accountType: data.accountType } : {}),
+      ...(data.retailerStatus ? { retailerStatus: data.retailerStatus } : {}),
+      ...(data.businessName ? { businessName: data.businessName.trim() } : {}),
+      ...(data.gstin ? { gstin: data.gstin.trim() } : {}),
+      ...(data.city ? { city: data.city.trim() } : {}),
       primaryCompany: compScope,
       associatedCompanies: [compScope],
       companyProfiles: {

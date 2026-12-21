@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { auth } from '../../firebase/config';
+import { AmRetailerDashboard } from '../../components/brand/AmRetailerDashboard';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import {
@@ -304,6 +305,9 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
   );
 
   const isChildCompany = effectiveScope !== 'nexalus-llp';
+  const [isRetailerReg, setIsRetailerReg] = useState(effectiveScope === 'am-distributors');
+  const [regBusinessName, setRegBusinessName] = useState('');
+  const [regGstin, setRegGstin] = useState('');
 
   const companyMeta = {
     'am-distributors': {
@@ -840,7 +844,17 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
           postcode: regPostcode.trim(),
           country: regCountry,
           additionalDeliveryInfo: regAdditionalInfo.trim()
-        }
+        },
+        ...(isRetailerReg
+          ? {
+              companyScope: effectiveScope,
+              accountType: 'retailer' as const,
+              retailerStatus: 'pending' as const,
+              businessName: regBusinessName.trim() || fullNameCombined,
+              gstin: regGstin.trim(),
+              city: regCity.trim()
+            }
+          : { companyScope: effectiveScope })
       });
 
       if (result.success) {
@@ -1289,6 +1303,38 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
             {/* VIEW 2: REGISTRATION (Matching login.mp4 fields: First Name, Last Name, DOB, etc.) */}
             {authMode === 'register' && (
               <form onSubmit={handleRegisterSubmit} className="space-y-4">
+                {effectiveScope === 'am-distributors' && (
+                  <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 space-y-3">
+                    <label className="flex items-center gap-2.5 cursor-pointer text-sm font-bold text-emerald-900">
+                      <input
+                        type="checkbox"
+                        checked={isRetailerReg}
+                        onChange={(e) => setIsRetailerReg(e.target.checked)}
+                        className="w-4 h-4 rounded text-emerald-600"
+                      />
+                      Are you a Retailer? Register as Retailer
+                    </label>
+                    {isRetailerReg && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                        <input
+                          type="text"
+                          required
+                          placeholder="Shop / Business Name *"
+                          value={regBusinessName}
+                          onChange={(e) => setRegBusinessName(e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg border border-emerald-200 bg-white text-sm"
+                        />
+                        <input
+                          type="text"
+                          placeholder="GSTIN (Optional)"
+                          value={regGstin}
+                          onChange={(e) => setRegGstin(e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg border border-emerald-200 bg-white text-sm"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
                 <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
                   <div>
                     <h3 className="text-lg font-black text-slate-900 tracking-tight">
@@ -1784,6 +1830,47 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
           { id: 'offline_appeal', label: 'Offline Appeal', icon: <Scale className="w-4 h-4" /> }
         ]
   );
+
+  if (isAuthenticated && isCustomer && currentUser?.accountType === 'retailer' && currentUser?.retailerStatus !== 'approved') {
+    return (
+      <div className="min-h-[70vh] flex items-center justify-center px-4 py-12 bg-slate-50">
+        <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 shadow-sm p-8 text-center">
+          <div className="w-14 h-14 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center mx-auto mb-4 font-bold text-xl">
+            ⏳
+          </div>
+          <h2 className="text-xl font-bold text-slate-900 mb-2">
+            {currentUser.retailerStatus === 'rejected'
+              ? 'Retailer Application Rejected'
+              : 'Retailer Approval Pending'}
+          </h2>
+          <p className="text-sm text-slate-600 mb-6">
+            {currentUser.retailerStatus === 'rejected'
+              ? 'Your retailer registration was not approved. Please contact A.M. Distributors support.'
+              : 'Your retailer account is currently under review by the A.M. Distributors admin team. Once approved, you can log in to access your Retailer Dashboard.'}
+          </p>
+          <button
+            onClick={logout}
+            className="w-full py-2.5 px-4 rounded-xl bg-slate-900 text-white text-sm font-bold hover:bg-slate-800"
+          >
+            Logout
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (isAuthenticated && isCustomer && currentUser?.accountType === 'retailer' && currentUser?.retailerStatus === 'approved' && effectiveScope === 'am-distributors') {
+    return (
+      <div className="min-h-screen bg-slate-50">
+        <AmRetailerDashboard
+          currentUser={currentUser}
+          orders={[]}
+          products={[]}
+          onLogout={logout}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-100/70 pb-16 font-sans">
