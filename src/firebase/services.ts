@@ -255,40 +255,16 @@ export function cleanFirestoreData<T extends Record<string, any>>(obj: T): any {
   return clean;
 }
 
-// Auto-purge obsolete localStorage items from previous versions with stale non-standard IDs
+// Auto-seed localStorage only on first visit when keys do not exist yet
 if (typeof window !== 'undefined' && window.localStorage) {
   try {
     const rawProds = window.localStorage.getItem(STORAGE_KEYS.PRODUCTS);
-    if (rawProds) {
-      const parsed = JSON.parse(rawProds);
-      if (Array.isArray(parsed)) {
-        const hasStale = parsed.some((p: any) => 
-          !p || typeof p.id !== 'string' || (
-            !p.id.includes('nexalus-llp') &&
-            !(p.id.startsWith('prod-nexalus-') && !p.id.includes('llp')) &&
-            !p.id.startsWith('prod-am')
-          )
-        );
-        if (hasStale || parsed.length < initialProducts.length) {
-          window.localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(initialProducts));
-        }
-      }
+    if (rawProds === null) {
+      window.localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(initialProducts));
     }
     const rawCats = window.localStorage.getItem(STORAGE_KEYS.CATEGORIES);
-    if (rawCats) {
-      const parsed = JSON.parse(rawCats);
-      if (Array.isArray(parsed)) {
-        const hasStale = parsed.some((c: any) => 
-          !c || typeof c.id !== 'string' || (
-            !c.id.includes('nexalus-llp') &&
-            !(c.id.startsWith('cat-nexalus-') && !c.id.includes('llp')) &&
-            !c.id.startsWith('cat-am')
-          )
-        );
-        if (hasStale || parsed.length < initialCategories.length) {
-          window.localStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(initialCategories));
-        }
-      }
+    if (rawCats === null) {
+      window.localStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(initialCategories));
     }
   } catch {
     // Ignore storage parse issues
@@ -889,32 +865,24 @@ export async function getProducts(brandId?: BrandId | CompanyScopeId | 'corporat
     try {
       const q = collection(db, 'products');
       const snapshot = await withTimeout(getDocs(q), 2500);
-      if (!snapshot.empty) {
-        const fsProds = snapshot.docs
-          .map(d => {
-            const data = d.data();
-            const isAm = d.id.startsWith('prod-am') || data.brandId === 'am-distributors';
-            const defaultStock = isAm ? 120 : 25;
-            const defaultThresh = isAm ? 20 : 8;
-            const stockQty = data.stockQuantity !== undefined ? data.stockQuantity : (data.availability === 'out_of_stock' ? 0 : defaultStock);
-            const thresh = data.lowStockThreshold !== undefined ? data.lowStockThreshold : defaultThresh;
-            return {
-              id: d.id,
-              ...data,
-              stockQuantity: stockQty,
-              lowStockThreshold: thresh,
-              availability: stockQty === 0 ? 'out_of_stock' : (data.availability || 'in_stock')
-            } as Product;
-          })
-          .filter(p => 
-            p.id.includes('nexalus-llp') || 
-            (p.id.startsWith('prod-nexalus-') && !p.id.includes('llp')) || 
-            p.id.startsWith('prod-am')
-          );
-        if (fsProds.length > 0) {
-          setLocalItem(STORAGE_KEYS.PRODUCTS, fsProds, false);
-        }
-      }
+      const fsProds = snapshot.docs
+        .map(d => {
+          const data = d.data();
+          const isAm = d.id.startsWith('prod-am') || data.brandId === 'am-distributors' || data.companyId === 'am-distributors';
+          const defaultStock = isAm ? 120 : 25;
+          const defaultThresh = isAm ? 20 : 8;
+          const stockQty = data.stockQuantity !== undefined ? data.stockQuantity : (data.availability === 'out_of_stock' ? 0 : defaultStock);
+          const thresh = data.lowStockThreshold !== undefined ? data.lowStockThreshold : defaultThresh;
+          return {
+            id: d.id,
+            ...data,
+            stockQuantity: stockQty,
+            lowStockThreshold: thresh,
+            availability: stockQty === 0 ? 'out_of_stock' : (data.availability || 'in_stock')
+          } as Product;
+        })
+        .filter(p => Boolean(p.name));
+      setLocalItem(STORAGE_KEYS.PRODUCTS, fsProds, false);
     } catch (e) {
       console.warn('Firestore getProducts error:', e);
     }
