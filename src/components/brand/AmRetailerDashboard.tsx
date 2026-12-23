@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useLocation } from 'react-router-dom';
 import {
   Package, ShoppingBag, FileText, Wrench, ShoppingCart,
-  Truck, Plus, Minus, Search, X, AlertTriangle, Download
+  Truck, Plus, Minus, Search, X, AlertTriangle, Download, User, Save
 } from 'lucide-react';
 import { AdminUser, PlanOrder, Product, AmSupportTicket } from '../../types';
 import { DocumentViewerModal } from '../common/DocumentViewerModal';
@@ -11,9 +12,16 @@ import {
   getCachedProducts,
   subscribeToProducts,
   createPlanOrder,
-  subscribeToCustomerPlanOrders
+  subscribeToCustomerPlanOrders,
+  getScopedPlanCart,
+  addToPlanCart,
+  removeFromPlanCart,
+  clearPlanCart,
+  updateCustomerProfile
 } from '../../firebase/services';
 import { useToast } from '../../context/ToastContext';
+import { useAuth } from '../../context/AuthContext';
+import { toCamelTitleCase } from '../../utils/textFormat';
 
 interface AmRetailerDashboardProps {
   currentUser: AdminUser;
@@ -28,7 +36,9 @@ export const AmRetailerDashboard: React.FC<AmRetailerDashboardProps> = ({
   products: propProducts
 }) => {
   const { success, error } = useToast();
-  const [activeTab, setActiveTab] = useState<'catalog' | 'orders' | 'invoices' | 'support'>('catalog');
+  const { refreshUserProfile } = useAuth();
+  const location = useLocation();
+  const [activeTab, setActiveTab] = useState<'catalog' | 'orders' | 'invoices' | 'support' | 'profile'>('catalog');
 
   // Live Products (all A.M. Distributors products from Admin Panel / Landing Page)
   const [liveProducts, setLiveProducts] = useState<Product[]>(() => {
@@ -53,7 +63,10 @@ export const AmRetailerDashboard: React.FC<AmRetailerDashboardProps> = ({
       currentUser.uid,
       currentUser.email,
       (fetched) => {
-        setLiveOrders(fetched);
+        const unique = fetched.filter(
+          (o, idx, arr) => arr.findIndex(x => x.id === o.id) === idx
+        );
+        setLiveOrders(unique);
       }
     );
     return () => unsub();
@@ -64,9 +77,63 @@ export const AmRetailerDashboard: React.FC<AmRetailerDashboardProps> = ({
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [qtyMap, setQtyMap] = useState<Record<string, number>>({});
 
-  // Order Cart Drawer
+  // Order Cart Drawer (synced with shared A.M. Distributors cart)
   const [cart, setCart] = useState<Array<{ product: Product; quantity: number }>>([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
+
+  // Open drawer when ?section=my_cart is visited or navbar cart icon is clicked
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get('section') === 'my_cart') {
+      setIsCartOpen(true);
+    }
+  }, [location.search]);
+
+  useEffect(() => {
+    const openDrawer = () => setIsCartOpen(true);
+    window.addEventListener('am_open_retailer_cart_drawer', openDrawer);
+    return () => window.removeEventListener('am_open_retailer_cart_drawer', openDrawer);
+  }, []);
+
+  // Hydrate & sync retailer cart with shared scoped plan cart (so navbar cart badge & items match)
+  useEffect(() => {
+    const syncFromStorage = () => {
+      try {
+        const scoped = getScopedPlanCart('am-distributors', currentUser.uid);
+        setCart(
+          scoped.map(ci => {
+            const matched = liveProducts.find(p => p.id === ci.planId);
+            const fallbackProduct: Product = {
+              id: ci.planId || ci.id,
+              name: ci.planName,
+              slug: (ci.planId || ci.id).toLowerCase(),
+              price: ci.unitPrice ?? (Number(ci.price) || 0) / (ci.quantity || 1),
+              brandId: 'am-distributors',
+              companyId: 'am-distributors',
+              categoryId: '',
+              categoryName: 'Wholesale Supply',
+              description: '',
+              specifications: {},
+              images: [],
+              availability: 'in_stock',
+              featured: false,
+              published: true,
+              createdAt: ci.addedAt || new Date().toISOString(),
+              updatedAt: ci.addedAt || new Date().toISOString()
+            };
+            return { product: matched || fallbackProduct, quantity: ci.quantity || 1 };
+          })
+        );
+      } catch {}
+    };
+    syncFromStorage();
+    window.addEventListener('nexalus_plan_cart_updated', syncFromStorage);
+    window.addEventListener('storage', syncFromStorage);
+    return () => {
+      window.removeEventListener('nexalus_plan_cart_updated', syncFromStorage);
+      window.removeEventListener('storage', syncFromStorage);
+    };
+  }, [currentUser.uid, liveProducts]);
   const [preferredSlot, setPreferredSlot] = useState('Morning (6-10 AM)');
   const [paymentMode, setPaymentMode] = useState<'online' | 'offline'>('offline');
   const [orderNotes, setOrderNotes] = useState('');
@@ -78,6 +145,60 @@ export const AmRetailerDashboard: React.FC<AmRetailerDashboardProps> = ({
   const [ticketType, setTicketType] = useState<'freezer_repair' | 'damaged_stock'>('freezer_repair');
   const [ticketDesc, setTicketDesc] = useState('');
   const [submittingTicket, setSubmittingTicket] = useState(false);
+
+  // Editable Retailer Profile State
+  const [profBusinessName, setProfBusinessName] = useState(currentUser.businessName || '');
+  const [profDisplayName, setProfDisplayName] = useState(currentUser.displayName || '');
+  const [profPhone, setProfPhone] = useState(currentUser.phone || '');
+  const [profGstin, setProfGstin] = useState(currentUser.gstin || '');
+  const [profAddress, setProfAddress] = useState(currentUser.deliveryAddress?.address || '');
+  const [profCity, setProfCity] = useState(currentUser.city || currentUser.deliveryAddress?.city || '');
+  const [profPincode, setProfPincode] = useState(currentUser.deliveryAddress?.postcode || '');
+  const [profState, setProfState] = useState(currentUser.deliveryAddress?.state || 'Maharashtra');
+  const [savingProfile, setSavingProfile] = useState(false);
+
+  useEffect(() => {
+    setProfBusinessName(currentUser.businessName || '');
+    setProfDisplayName(currentUser.displayName || '');
+    setProfPhone(currentUser.phone || '');
+    setProfGstin(currentUser.gstin || '');
+    setProfAddress(currentUser.deliveryAddress?.address || '');
+    setProfCity(currentUser.city || currentUser.deliveryAddress?.city || '');
+    setProfPincode(currentUser.deliveryAddress?.postcode || '');
+    setProfState(currentUser.deliveryAddress?.state || 'Maharashtra');
+  }, [currentUser]);
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!profBusinessName.trim() || !profPhone.trim() || !profCity.trim()) {
+      error('Required Fields', 'Please enter Business Name, Phone, and City.');
+      return;
+    }
+    setSavingProfile(true);
+    try {
+      await updateCustomerProfile(currentUser.uid, {
+        businessName: profBusinessName.trim(),
+        displayName: profDisplayName.trim() || profBusinessName.trim(),
+        phone: profPhone.trim(),
+        gstin: profGstin.trim().toUpperCase(),
+        city: profCity.trim(),
+        companyScope: 'am-distributors',
+        deliveryAddress: {
+          address: profAddress.trim(),
+          city: profCity.trim(),
+          postcode: profPincode.trim(),
+          state: profState.trim() || 'Maharashtra',
+          country: currentUser.deliveryAddress?.country || 'India'
+        }
+      });
+      await refreshUserProfile();
+      success('Profile Updated', 'Your retailer business & delivery details have been saved.');
+    } catch (err: any) {
+      error('Update Failed', err.message || 'Could not save retailer profile.');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
 
   const amProducts = useMemo(() => {
     return liveProducts.filter(
@@ -131,15 +252,21 @@ export const AmRetailerDashboard: React.FC<AmRetailerDashboardProps> = ({
 
   const handleAddToCart = (product: Product) => {
     const qty = qtyMap[product.id] || 1;
-    setCart(prev => {
-      const idx = prev.findIndex(item => item.product.id === product.id);
-      if (idx >= 0) {
-        const next = [...prev];
-        next[idx] = { ...next[idx], quantity: next[idx].quantity + qty };
-        return next;
-      }
-      return [...prev, { product, quantity: qty }];
-    });
+    addToPlanCart(
+      {
+        planId: product.id,
+        planName: product.name,
+        providerName: 'A.M. Distributors Chiplun',
+        speed: 'Wholesale Supply',
+        price: (Number(product.price) || 0) * qty,
+        unitPrice: Number(product.price) || 0,
+        quantity: qty,
+        billingPeriod: 'Wholesale Supply',
+        companyId: 'am-distributors',
+        brandId: 'am-distributors'
+      },
+      currentUser.uid
+    );
     success('Added to Order Cart', `${qty} x ${product.name}`);
   };
 
@@ -186,7 +313,8 @@ export const AmRetailerDashboard: React.FC<AmRetailerDashboardProps> = ({
         notes: orderNotes.trim() || 'B2B Retailer Portal Order'
       });
 
-      setLiveOrders(prev => [created, ...prev]);
+      setLiveOrders(prev => (prev.some(o => o.id === created.id) ? prev : [created, ...prev]));
+      clearPlanCart('am-distributors', currentUser.uid);
       setCart([]);
       setOrderNotes('');
       setIsCartOpen(false);
@@ -263,13 +391,14 @@ export const AmRetailerDashboard: React.FC<AmRetailerDashboardProps> = ({
         </button>
       </div>
 
-      {/* 4 Tabs */}
+      {/* 5 Tabs */}
       <div className="flex flex-wrap gap-2 mb-6">
         {[
           { id: 'catalog', label: 'Order Catalog', icon: Package },
           { id: 'orders', label: 'My Orders & Processing', icon: ShoppingBag },
           { id: 'invoices', label: 'GST Invoices', icon: FileText },
-          { id: 'support', label: 'Freezer Support', icon: Wrench }
+          { id: 'support', label: 'Freezer Support', icon: Wrench },
+          { id: 'profile', label: 'My Profile', icon: User }
         ].map(tab => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
@@ -341,7 +470,9 @@ export const AmRetailerDashboard: React.FC<AmRetailerDashboardProps> = ({
                         />
                       )}
                       <h3 className="font-bold text-slate-900">{p.name}</h3>
-                      <p className="text-xs text-slate-500 mt-1 line-clamp-2">{p.description}</p>
+                      {p.description && !p.description.startsWith('Added via Purchase Bill') && (
+                        <p className="text-xs text-slate-500 mt-1 line-clamp-2">{p.description}</p>
+                      )}
                     </div>
 
                     <div className="mt-4 pt-3 border-t border-slate-200 space-y-3">
@@ -575,6 +706,158 @@ export const AmRetailerDashboard: React.FC<AmRetailerDashboardProps> = ({
         </div>
       )}
 
+      {/* Tab 5: Editable Retailer My Profile */}
+      {activeTab === 'profile' && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 max-w-3xl">
+          <div className="flex items-center justify-between pb-4 mb-5 border-b border-slate-100">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">Retailer Business Profile</h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Update your shop/outlet details, GSTIN, contact phone, and cold-chain delivery address.
+              </p>
+            </div>
+            <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-700">
+              Approved Retailer
+            </span>
+          </div>
+
+          <form onSubmit={handleSaveProfile} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                  Shop / Business Name <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={profBusinessName}
+                  onChange={e => setProfBusinessName(toCamelTitleCase(e.target.value))}
+                  placeholder="e.g. Patel Supermart"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                  Owner / Contact Name
+                </label>
+                <input
+                  type="text"
+                  value={profDisplayName}
+                  onChange={e => setProfDisplayName(toCamelTitleCase(e.target.value))}
+                  placeholder="e.g. Rahul Patel"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-slate-900"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                  Mobile / WhatsApp <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="tel"
+                  required
+                  maxLength={10}
+                  value={profPhone}
+                  onChange={e => setProfPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                  placeholder="10-digit mobile"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                  GSTIN (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={profGstin}
+                  onChange={e => setProfGstin(e.target.value.toUpperCase())}
+                  placeholder="e.g. 27ABCDE1234F1Z5"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm uppercase focus:outline-none focus:border-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                  Email Address
+                </label>
+                <input
+                  type="email"
+                  disabled
+                  value={currentUser.email || ''}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-500 text-sm"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                Delivery Address
+              </label>
+              <input
+                type="text"
+                value={profAddress}
+                onChange={e => setProfAddress(toCamelTitleCase(e.target.value))}
+                placeholder="Shop No, Market Road, Landmark"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-slate-900"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                  City <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={profCity}
+                  onChange={e => setProfCity(toCamelTitleCase(e.target.value))}
+                  placeholder="e.g. Chiplun"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                  PIN Code
+                </label>
+                <input
+                  type="text"
+                  maxLength={6}
+                  value={profPincode}
+                  onChange={e => setProfPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="e.g. 415605"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                  State
+                </label>
+                <input
+                  type="text"
+                  value={profState}
+                  onChange={e => setProfState(toCamelTitleCase(e.target.value))}
+                  placeholder="Maharashtra"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-slate-900"
+                />
+              </div>
+            </div>
+
+            <div className="pt-2 flex justify-end">
+              <button
+                type="submit"
+                disabled={savingProfile}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-bold hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+              >
+                <Save className="w-4 h-4" />
+                <span>{savingProfile ? 'Saving...' : 'Save Profile'}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {/* Order Cart Slide-Over Drawer */}
       {isCartOpen && (
         <div className="fixed inset-0 z-[9999] bg-slate-950/50 flex justify-end">
@@ -599,7 +882,15 @@ export const AmRetailerDashboard: React.FC<AmRetailerDashboardProps> = ({
                       </div>
                     </div>
                     <button
-                      onClick={() => setCart(prev => prev.filter(c => c.product.id !== item.product.id))}
+                      onClick={() => {
+                        const scoped = getScopedPlanCart('am-distributors', currentUser.uid);
+                        const target = scoped.find(ci => ci.planId === item.product.id || ci.id === item.product.id);
+                        if (target) {
+                          removeFromPlanCart(target.id, currentUser.uid);
+                        } else {
+                          setCart(prev => prev.filter(c => c.product.id !== item.product.id));
+                        }
+                      }}
                       className="text-xs font-bold text-rose-600 hover:underline"
                     >
                       Remove
@@ -682,6 +973,7 @@ export const AmRetailerDashboard: React.FC<AmRetailerDashboardProps> = ({
           </div>
         </div>
       )}
+
       {invoiceOrder && (
         <DocumentViewerModal
           isOpen={!!invoiceOrder}

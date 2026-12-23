@@ -11,7 +11,7 @@ import {
   getCachedServiceAreas,
   syncAllStandardServiceAreas
 } from '../../firebase/services';
-import { ServiceArea, BrandId } from '../../types';
+import { ServiceArea, BrandId, AmGodownLocation } from '../../types';
 import { Input, Select } from '../../components/common/Input';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
@@ -70,9 +70,9 @@ export const AdminServiceAreasPage: React.FC = () => {
   // Form State
   const [brandId, setBrandId] = useState<ServiceArea['brandId']>('all');
   const [locality, setLocality] = useState('');
-  const [city, setCity] = useState('Chiplun');
-  const [state, setState] = useState('Maharashtra');
-  const [pincode, setPincode] = useState('415605');
+  const [city, setCity] = useState('');
+  const [state, setState] = useState('');
+  const [pincode, setPincode] = useState('');
   const [status, setStatus] = useState<'fully_operational' | 'expanding_soon' | 'planned'>('fully_operational');
   const [notes, setNotes] = useState('');
   const [selectedServices, setSelectedServices] = useState<string[]>([]);
@@ -125,22 +125,29 @@ export const AdminServiceAreasPage: React.FC = () => {
     setEditingArea(null);
     const isAm = activeConsole === 'am-distributors' || isAmAdmin;
     const defaultBrand: ServiceArea['brandId'] = isAm ? 'am-distributors' : 'nexalus';
-    const defaultCity = isAm ? 'Chiplun' : 'Ratnagiri';
-    const defaultPincode = isAm ? '415605' : '415612';
     const defaultServices = isAm ? [...PRESET_AM_SERVICES] : [...PRESET_TECH_SERVICES];
 
     setBrandId(defaultBrand);
     setLocality('');
-    setCity(defaultCity);
-    setState('Maharashtra');
-    setPincode(defaultPincode);
+    setCity('');
+    setState('');
+    setPincode('');
     setStatus('fully_operational');
     setNotes('');
     setSelectedServices(defaultServices);
     setCustomTechInput('');
     setCustomAmInput('');
+    setGodowns([]);
+    setIsDefaultBranch(false);
+    setNewGodownName('');
+    setFridgeInputs({});
     setIsModalOpen(true);
   };
+
+  const [godowns, setGodowns] = useState<AmGodownLocation[]>([]);
+  const [isDefaultBranch, setIsDefaultBranch] = useState(false);
+  const [newGodownName, setNewGodownName] = useState('');
+  const [fridgeInputs, setFridgeInputs] = useState<Record<string, { name: string; temp: string }>>({});
 
   const openEditModal = (area: ServiceArea) => {
     setEditingArea(area);
@@ -153,6 +160,10 @@ export const AdminServiceAreasPage: React.FC = () => {
     setStatus(area.status);
     setNotes(area.notes || '');
     setSelectedServices(area.services && area.services.length > 0 ? [...area.services] : []);
+    setGodowns(area.godowns ? [...area.godowns] : []);
+    setIsDefaultBranch(Boolean(area.isDefaultBranch));
+    setNewGodownName('');
+    setFridgeInputs({});
     setCustomTechInput('');
     setCustomAmInput('');
     setIsModalOpen(true);
@@ -190,7 +201,8 @@ export const AdminServiceAreasPage: React.FC = () => {
         pincode: pincode.trim(),
         status,
         notes: notes.trim(),
-        services: selectedServices
+        services: selectedServices,
+        ...(isAm ? { godowns, isDefaultBranch } : {})
       };
 
       if (editingArea) {
@@ -476,7 +488,11 @@ export const AdminServiceAreasPage: React.FC = () => {
                   const isTech = area.brandId === 'nexalus' || area.brandId === 'one-broadband';
 
                   return (
-                    <tr key={area.id} className="hover:bg-slate-50/80 transition-colors">
+                    <tr
+                      key={area.id}
+                      onClick={() => openEditModal(area)}
+                      className="hover:bg-slate-50/80 transition-colors cursor-pointer"
+                    >
                       {/* PIN & Locality */}
                       <td className="py-3.5 px-4">
                         <div className="font-mono font-black text-slate-900 text-sm">{area.pincode}</div>
@@ -488,6 +504,11 @@ export const AdminServiceAreasPage: React.FC = () => {
                         <div className="font-extrabold text-slate-900 text-sm flex items-center gap-1.5">
                           <Building2 className="w-3.5 h-3.5 text-slate-400" />
                           <span>{area.city}</span>
+                          {area.isDefaultBranch && (
+                            <span className="px-1.5 py-0.5 rounded bg-teal-100 text-teal-800 text-[9px] font-black uppercase">
+                              Default
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] text-slate-500 font-medium">{area.state}</div>
                       </td>
@@ -578,7 +599,7 @@ export const AdminServiceAreasPage: React.FC = () => {
                       </td>
 
                       {/* Actions */}
-                      <td className="py-3.5 px-4 text-right">
+                      <td className="py-3.5 px-4 text-right" onClick={e => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1.5">
                           <button
                             onClick={() => openEditModal(area)}
@@ -675,6 +696,7 @@ export const AdminServiceAreasPage: React.FC = () => {
             />
             <Input
               label="State *"
+              placeholder="e.g. Maharashtra"
               value={state}
               onChange={e => setState(e.target.value)}
               required
@@ -867,6 +889,146 @@ export const AdminServiceAreasPage: React.FC = () => {
           </div>
 
 
+
+          {(activeConsole === 'am-distributors' || isAmAdmin) && (
+            <div className="p-4 rounded-xl bg-teal-50/50 border border-teal-200 space-y-3">
+              <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-teal-900 pb-2 border-b border-teal-200/70">
+                <input
+                  type="checkbox"
+                  checked={isDefaultBranch}
+                  onChange={e => setIsDefaultBranch(e.target.checked)}
+                  className="w-4 h-4 rounded text-teal-600"
+                />
+                Set as Default Branch (used for &ldquo;Assign Remaining to Default Branch&rdquo;)
+              </label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-black text-teal-900 uppercase tracking-wider">
+                    Godowns &amp; Fridges in this Area ({godowns.length})
+                  </div>
+                  <p className="text-[11px] text-slate-600">
+                    Add multiple godowns in this area and multiple fridges inside each godown.
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    placeholder="Godown name (e.g. Main Cold Godown)"
+                    value={newGodownName}
+                    onChange={e => setNewGodownName(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg border border-teal-200 bg-white text-xs w-52"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newGodownName.trim()) return;
+                      setGodowns(prev => [
+                        ...prev,
+                        { id: 'gd_' + Date.now(), name: newGodownName.trim(), fridges: [] }
+                      ]);
+                      setNewGodownName('');
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-bold hover:bg-teal-700 cursor-pointer"
+                  >
+                    + Godown
+                  </button>
+                </div>
+              </div>
+
+              {godowns.length > 0 && (
+                <div className="space-y-2.5 max-h-56 overflow-y-auto pr-1">
+                  {godowns.map(gd => {
+                    const frVal = fridgeInputs[gd.id] || { name: '', temp: '-18°C' };
+                    return (
+                      <div key={gd.id} className="p-3 rounded-xl bg-white border border-slate-200 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-black text-slate-900">{gd.name}</span>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              placeholder="Fridge name (e.g. Freezer-01)"
+                              value={frVal.name}
+                              onChange={e =>
+                                setFridgeInputs(prev => ({ ...prev, [gd.id]: { ...frVal, name: e.target.value } }))
+                              }
+                              className="px-2 py-1 rounded-lg border border-slate-200 text-xs w-40"
+                            />
+                            <input
+                              type="text"
+                              placeholder="-18°C"
+                              value={frVal.temp}
+                              onChange={e =>
+                                setFridgeInputs(prev => ({ ...prev, [gd.id]: { ...frVal, temp: e.target.value } }))
+                              }
+                              className="px-2 py-1 rounded-lg border border-slate-200 text-xs w-16"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!frVal.name.trim()) return;
+                                setGodowns(prev =>
+                                  prev.map(item =>
+                                    item.id === gd.id
+                                      ? {
+                                          ...item,
+                                          fridges: [
+                                            ...item.fridges,
+                                            { id: 'fr_' + Date.now(), name: frVal.name.trim(), temperature: frVal.temp || '-18°C' }
+                                          ]
+                                        }
+                                      : item
+                                  )
+                                );
+                                setFridgeInputs(prev => ({ ...prev, [gd.id]: { name: '', temp: '-18°C' } }));
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-sky-600 text-white text-xs font-bold hover:bg-sky-700 cursor-pointer"
+                            >
+                              + Fridge
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setGodowns(prev => prev.filter(item => item.id !== gd.id))}
+                              className="p-1 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"
+                              title="Remove Godown"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                        {gd.fridges.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {gd.fridges.map(fr => (
+                              <span
+                                key={fr.id}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-800 text-[11px] font-bold"
+                              >
+                                {fr.name} ({fr.temperature || '-18°C'})
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setGodowns(prev =>
+                                      prev.map(item =>
+                                        item.id === gd.id
+                                          ? { ...item, fridges: item.fridges.filter(f => f.id !== fr.id) }
+                                          : item
+                                      )
+                                    )
+                                  }
+                                  className="text-sky-600 hover:text-rose-600 cursor-pointer"
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="pt-4 border-t border-slate-200 flex justify-end gap-3">
             <Button

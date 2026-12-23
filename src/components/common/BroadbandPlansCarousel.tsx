@@ -58,9 +58,13 @@ export const BroadbandPlansCarousel: React.FC = () => {
   const publishedPlans = useMemo(
     () =>
       plans
-        .filter(p => p.published !== false)
+        .filter(p => {
+          if (p.published === false) return false;
+          const prov = providers.find(pr => pr.id === p.providerId);
+          return prov ? prov.enabled !== false : true;
+        })
         .sort((a, b) => (a.displayOrder ?? 999) - (b.displayOrder ?? 999) || a.price - b.price),
-    [plans]
+    [plans, providers]
   );
 
   const pages = useMemo(() => {

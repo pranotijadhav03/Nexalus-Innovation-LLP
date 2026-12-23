@@ -256,11 +256,15 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
                   </div>
                 </div>
 
-                {/* Service Premises (Conditional) */}
+                {/* Service / Delivery Premises (Conditional) */}
                 {settings.showInstallationPremises !== false && (
                   <div className="bg-white p-5 rounded-xl border border-slate-200/90 shadow-sm space-y-2">
                     <div className="text-[10px] font-black uppercase tracking-widest text-indigo-600 border-b border-slate-100 pb-1.5">
-                      Service &amp; Installation Premises:
+                      {order.brandId === 'am-distributors' || order.companyId === 'am-distributors'
+                        ? 'Delivery Premises:'
+                        : order.brandId === 'nexalus-innovations' || order.companyId === 'nexalus-innovations'
+                        ? 'Deployment / Site Premises:'
+                        : 'Service & Installation Premises:'}
                     </div>
                     <div className="text-xs font-medium text-slate-800 leading-relaxed">
                       {order.address}
@@ -280,10 +284,34 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
                   <thead className="bg-[#152238] text-white uppercase text-[10px] tracking-wider font-extrabold">
                     <tr>
                       <th className="py-3 px-4 w-12 text-center">No.</th>
-                      <th className="py-3 px-4">Description / Package Details</th>
-                      <th className="py-3 px-4">Provider</th>
-                      <th className="py-3 px-4">Bandwidth Speed</th>
-                      <th className="py-3 px-4">Billing Cycle</th>
+                      <th className="py-3 px-4">
+                        {order.brandId === 'am-distributors' || order.companyId === 'am-distributors'
+                          ? 'Product / Item Description'
+                          : order.brandId === 'nexalus-innovations' || order.companyId === 'nexalus-innovations'
+                          ? 'Hardware / Service Description'
+                          : 'Description / Package Details'}
+                      </th>
+                      <th className="py-3 px-4">
+                        {order.brandId === 'am-distributors' || order.companyId === 'am-distributors'
+                          ? 'Supplier / Depot'
+                          : order.brandId === 'nexalus-innovations' || order.companyId === 'nexalus-innovations'
+                          ? 'Division'
+                          : 'Provider'}
+                      </th>
+                      <th className="py-3 px-4">
+                        {order.brandId === 'am-distributors' || order.companyId === 'am-distributors'
+                          ? 'Quantity / Pack'
+                          : order.brandId === 'nexalus-innovations' || order.companyId === 'nexalus-innovations'
+                          ? 'Qty / Spec'
+                          : 'Bandwidth Speed'}
+                      </th>
+                      <th className="py-3 px-4">
+                        {order.brandId === 'am-distributors' || order.companyId === 'am-distributors'
+                          ? 'Supply Type'
+                          : order.brandId === 'nexalus-innovations' || order.companyId === 'nexalus-innovations'
+                          ? 'Order Type'
+                          : 'Billing Cycle'}
+                      </th>
                       <th className="py-3 px-4 text-right">Amount (INR)</th>
                     </tr>
                   </thead>

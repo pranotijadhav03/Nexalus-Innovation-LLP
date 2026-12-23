@@ -11,10 +11,12 @@ import {
   uploadImageFile,
   getCachedProducts,
   getCachedCategories,
+  getServiceAreas,
+  getCachedServiceAreas,
   subscribeToProducts,
   subscribeToCategories
 } from '../../firebase/services';
-import { Product, ProductCategory, BrandId, CompanyScopeId } from '../../types';
+import { Product, ProductCategory, BrandId, CompanyScopeId, ServiceArea } from '../../types';
 import { AdminOutletContext } from '../../components/admin/AdminLayout';
 import { Input, TextArea } from '../../components/common/Input';
 import { Button } from '../../components/common/Button';
@@ -111,6 +113,11 @@ export const AdminProductsPage: React.FC = () => {
   const [categoryId, setCategoryId] = useState('');
   const [description, setDescription] = useState('');
   const [price, setPrice] = useState<string>('');
+  const [mrp, setMrp] = useState<string>('');
+  const [hsnCode, setHsnCode] = useState<string>('');
+  const [gstPercent, setGstPercent] = useState<string>('');
+  const [batchNo, setBatchNo] = useState<string>('');
+  const [mfgExpDate, setMfgExpDate] = useState<string>('');
   const [stockQuantity, setStockQuantity] = useState<string>('50');
   const [lowStockThreshold, setLowStockThreshold] = useState<string>('10');
   const [availability, setAvailability] = useState<'in_stock' | 'out_of_stock' | 'pre_order' | 'contact_for_price'>('in_stock');
@@ -123,6 +130,22 @@ export const AdminProductsPage: React.FC = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [customImageUrl, setCustomImageUrl] = useState('');
+  const [serviceAreas, setServiceAreas] = useState<ServiceArea[]>(() =>
+    getCachedServiceAreas().filter(s => s.brandId === 'am-distributors')
+  );
+  const [locCity, setLocCity] = useState('');
+  const [locArea, setLocArea] = useState('');
+  const [locGodown, setLocGodown] = useState('');
+  const [locFridge, setLocFridge] = useState('');
+
+  useEffect(() => {
+    getServiceAreas()
+      .then(list => {
+        const amList = list.filter(s => s.brandId === 'am-distributors');
+        if (amList.length > 0) setServiceAreas(amList);
+      })
+      .catch(() => {});
+  }, []);
 
   // Delete Confirmation
   const [deleteCandidate, setDeleteCandidate] = useState<Product | null>(null);
@@ -169,6 +192,11 @@ export const AdminProductsPage: React.FC = () => {
     setCategoryId(availableCats[0]?.id || categories[0]?.id || '');
     setDescription('');
     setPrice('');
+    setMrp('');
+    setHsnCode('');
+    setGstPercent('');
+    setBatchNo('');
+    setMfgExpDate('');
     setStockQuantity('50');
     setLowStockThreshold('10');
     setAvailability('in_stock');
@@ -179,6 +207,10 @@ export const AdminProductsPage: React.FC = () => {
       ? '/images/products/am-water-jar-20l.jpg'
       : '/images/products/cp-dome.jpg';
     setImages([]);
+    setLocCity('');
+    setLocArea('');
+    setLocGodown('');
+    setLocFridge('');
     setSpecs(
       currentCompanyScope === 'am-distributors'
         ? [
@@ -205,8 +237,14 @@ export const AdminProductsPage: React.FC = () => {
     setModelNumber(prod.modelNumber || '');
     setBrandId(prod.brandId);
     setCategoryId(prod.categoryId);
-    setDescription(prod.description);
+    const isAutoProdDesc = prod.description?.startsWith('Added via Purchase Bill');
+    setDescription(isAutoProdDesc ? '' : (prod.description || ''));
     setPrice(prod.price ? String(prod.price) : '');
+    setMrp(prod.mrp ? String(prod.mrp) : '');
+    setHsnCode(prod.hsnCode || '');
+    setGstPercent(prod.gstPercent !== undefined ? String(prod.gstPercent) : '');
+    setBatchNo(prod.batchNo || '');
+    setMfgExpDate(prod.mfgExpDate || '');
     setStockQuantity(prod.stockQuantity !== undefined ? String(prod.stockQuantity) : '25');
     setLowStockThreshold(prod.lowStockThreshold !== undefined ? String(prod.lowStockThreshold) : '10');
     setAvailability(prod.availability);
@@ -214,6 +252,10 @@ export const AdminProductsPage: React.FC = () => {
     setPublished(prod.published !== false);
     setCustomImageUrl('');
     setImages(prod.images && prod.images.length > 0 ? prod.images : []);
+    setLocCity(prod.storageLocation?.city || '');
+    setLocArea(prod.storageLocation?.area || '');
+    setLocGodown(prod.storageLocation?.godown || '');
+    setLocFridge(prod.storageLocation?.fridge || '');
     setSpecs(
       Object.entries(prod.specifications || {}).map(([key, value]) => ({ key, value }))
     );
@@ -279,18 +321,22 @@ export const AdminProductsPage: React.FC = () => {
         categoryName: selectedCat ? selectedCat.name : editingProduct?.categoryName || 'General Equipment',
         description: description.trim(),
         price: price ? parseFloat(price) : undefined,
+        mrp: mrp ? parseFloat(mrp) : undefined,
+        hsnCode: hsnCode.trim() || undefined,
+        gstPercent: gstPercent !== '' ? parseFloat(gstPercent) : undefined,
+        batchNo: batchNo.trim() || undefined,
+        mfgExpDate: mfgExpDate.trim() || undefined,
         currency: 'INR',
         stockQuantity: parsedStock,
         lowStockThreshold: parsedThreshold,
         availability: computedAvailability,
         featured,
         published: published !== false,
-        images: images.length > 0 ? images : [
-          targetBrand === 'am-distributors'
-            ? '/images/products/am-water-jar-20l.jpg'
-            : '/images/products/cp-dome.jpg'
-        ],
-        specifications: specObj
+        images,
+        specifications: specObj,
+        ...(locCity && locArea && locGodown && locFridge
+          ? { storageLocation: { city: locCity, area: locArea, godown: locGodown, fridge: locFridge } }
+          : {})
       };
 
       if (editingProduct) {
@@ -639,24 +685,33 @@ export const AdminProductsPage: React.FC = () => {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filtered.map(product => (
-                <tr key={product.id} className="hover:bg-slate-50/70 transition-colors">
+                <tr
+                  key={product.id}
+                  onClick={() => openEditModal(product)}
+                  className="hover:bg-slate-50/70 transition-colors cursor-pointer"
+                >
                   <td className="py-3.5 px-4">
                     <div className="flex items-center gap-3">
-                      <img
-                        src={product.images[0] || '/images/products/cp-v34g.jpg'}
-                        alt=""
-                        onError={(e) => {
-                          const target = e.currentTarget;
-                          if (target.src !== '/images/products/cp-v34g.jpg') {
-                            target.src = '/images/products/cp-v34g.jpg';
-                          }
-                        }}
-                        className="w-10 h-10 rounded-lg object-cover bg-slate-100 shrink-0"
-                      />
+                      {product.images && product.images.length > 0 ? (
+                        <img
+                          src={product.images[0]}
+                          alt=""
+                          className="w-10 h-10 rounded-lg object-cover bg-slate-100 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-10 h-10 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 shrink-0">
+                          <ImageIcon className="w-4 h-4" />
+                        </div>
+                      )}
                       <div className="min-w-0">
                         <div className="font-bold text-slate-900 truncate max-w-xs">
                           {product.name}
                         </div>
+                        {(product.sourceNote || product.description?.startsWith('Added via Purchase Bill')) && (
+                          <div className="text-[10px] font-medium text-teal-700">
+                            {product.sourceNote || product.description}
+                          </div>
+                        )}
                         {product.modelNumber && (
                           <div className="text-[11px] font-mono text-slate-500">
                             {product.modelNumber}
@@ -707,7 +762,7 @@ export const AdminProductsPage: React.FC = () => {
                           </div>
 
                           {/* Quick 1-Click Inline Stock Adjuster */}
-                          <div className="flex items-center gap-1">
+                          <div className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
                             <button
                               type="button"
                               onClick={() => handleQuickStockAdjust(product.id, -1)}
@@ -746,7 +801,7 @@ export const AdminProductsPage: React.FC = () => {
                     </span>
                   </td>
 
-                  <td className="py-3.5 px-4 text-right">
+                  <td className="py-3.5 px-4 text-right" onClick={e => e.stopPropagation()}>
                     <div className="flex items-center justify-end gap-1.5">
                       <button
                         type="button"
@@ -881,11 +936,49 @@ export const AdminProductsPage: React.FC = () => {
             </div>
 
             <Input
-              label="Estimated Price (INR)"
+              label="Rate / Price (INR)"
               type="number"
+              step="any"
               placeholder="e.g. 6850"
               value={price}
               onChange={e => setPrice(e.target.value)}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <Input
+              label="HSN / SAC"
+              placeholder="e.g. 21050000"
+              value={hsnCode}
+              onChange={e => setHsnCode(e.target.value)}
+            />
+            <Input
+              label="GST %"
+              type="number"
+              step="any"
+              placeholder="e.g. 5"
+              value={gstPercent}
+              onChange={e => setGstPercent(e.target.value)}
+            />
+            <Input
+              label="MRP (₹)"
+              type="number"
+              step="any"
+              placeholder="e.g. 40"
+              value={mrp}
+              onChange={e => setMrp(e.target.value)}
+            />
+            <Input
+              label="Batch No"
+              placeholder="e.g. B-204"
+              value={batchNo}
+              onChange={e => setBatchNo(e.target.value.toUpperCase())}
+            />
+            <Input
+              label="Mfg / Exp.dt"
+              placeholder="e.g. 12/26 - 06/27"
+              value={mfgExpDate}
+              onChange={e => setMfgExpDate(e.target.value)}
             />
           </div>
 
@@ -978,6 +1071,96 @@ export const AdminProductsPage: React.FC = () => {
                 <p className="text-[10px] text-slate-400 mt-1">Customer-facing badge</p>
               </div>
             </div>
+
+            {(currentCompanyScope === 'am-distributors' || editingProduct?.storageLocation) && (() => {
+              const uniqueCities = Array.from(new Set(serviceAreas.map(s => s.city).filter(Boolean)));
+              const areasInCity = serviceAreas.filter(s => s.city === locCity);
+              const areaOptions = Array.from(
+                new Set(
+                  areasInCity.flatMap(a =>
+                    a.locality.split(',').map(s => s.trim()).filter(Boolean)
+                  )
+                )
+              );
+              const selectedAreaObj = areasInCity.find(
+                a => a.locality === locArea || a.locality.split(',').map(s => s.trim()).includes(locArea)
+              );
+              const selectedGodownObj = (selectedAreaObj?.godowns || []).find(g => g.name === locGodown);
+
+              return (
+                <div className="p-3.5 rounded-xl bg-teal-50/70 border border-teal-200 space-y-2.5 text-xs">
+                  <span className="font-bold text-teal-900 uppercase text-[10px] block">
+                    Cold-Chain Storage Location (City → Area → Godown → Fridge)
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                    <select
+                      value={locCity}
+                      onChange={e => {
+                        setLocCity(e.target.value);
+                        setLocArea('');
+                        setLocGodown('');
+                        setLocFridge('');
+                      }}
+                      className="rounded-lg border border-teal-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800"
+                    >
+                      <option value="">Select City</option>
+                      {uniqueCities.map(c => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                      {locCity && !uniqueCities.includes(locCity) && (
+                        <option value={locCity}>{locCity}</option>
+                      )}
+                    </select>
+                    <select
+                      value={locArea}
+                      onChange={e => {
+                        setLocArea(e.target.value);
+                        setLocGodown('');
+                        setLocFridge('');
+                      }}
+                      className="rounded-lg border border-teal-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800"
+                    >
+                      <option value="">Select Area</option>
+                      {areaOptions.map(a => (
+                        <option key={a} value={a}>{a}</option>
+                      ))}
+                      {locArea && !areaOptions.includes(locArea) && (
+                        <option value={locArea}>{locArea}</option>
+                      )}
+                    </select>
+                    <select
+                      value={locGodown}
+                      onChange={e => {
+                        setLocGodown(e.target.value);
+                        setLocFridge('');
+                      }}
+                      className="rounded-lg border border-teal-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800"
+                    >
+                      <option value="">Select Godown</option>
+                      {(selectedAreaObj?.godowns || []).map(g => (
+                        <option key={g.id} value={g.name}>{g.name}</option>
+                      ))}
+                      {locGodown && !(selectedAreaObj?.godowns || []).some(g => g.name === locGodown) && (
+                        <option value={locGodown}>{locGodown}</option>
+                      )}
+                    </select>
+                    <select
+                      value={locFridge}
+                      onChange={e => setLocFridge(e.target.value)}
+                      className="rounded-lg border border-teal-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800"
+                    >
+                      <option value="">Select Fridge</option>
+                      {(selectedGodownObj?.fridges || []).map(f => (
+                        <option key={f.id} value={f.name}>{f.name} ({f.temperature || '-18°C'})</option>
+                      ))}
+                      {locFridge && !(selectedGodownObj?.fridges || []).some(f => f.name === locFridge) && (
+                        <option value={locFridge}>{locFridge}</option>
+                      )}
+                    </select>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Enhanced Image Management Box */}

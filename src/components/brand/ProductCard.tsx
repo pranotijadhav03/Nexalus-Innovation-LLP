@@ -243,7 +243,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 <Link to={productDetailUrl} className="cursor-pointer hover:underline">{product.name}</Link>
               </h3>
               <p className="text-xs text-slate-500 mt-2 line-clamp-2 leading-relaxed">
-                {product.description}
+                {product.description && !product.description.startsWith('Added via Purchase Bill') ? product.description : ''}
               </p>
 
               {/* Hardware Specs Preview */}

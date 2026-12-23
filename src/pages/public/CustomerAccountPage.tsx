@@ -14,14 +14,17 @@ import {
   removeFromPlanCart,
   clearPlanCart,
   updateCartItemQuantity,
-  isCartItemBelongingToCompany
+  isCartItemBelongingToCompany,
+  submitEnquiry
 } from '../../firebase/services';
 import { CartPlanItem } from '../../types';
 import { PlanOrderModal } from '../../components/common/PlanOrderModal';
+import { DynamicFormFields, useFormConfig } from '../../components/common/DynamicFormFields';
 import { PlanOrder } from '../../types';
 import { DocumentViewerModal } from '../../components/common/DocumentViewerModal';
 import { BroadbandPlansCarousel } from '../../components/common/BroadbandPlansCarousel';
 import { formatIndianCurrency, formatDateIndian } from '../../utils/documentGenerator';
+import { toCamelTitleCase } from '../../utils/textFormat';
 import { Enquiry, CustomerDeliveryAddress, CompanyScopeId } from '../../types';
 import {
   User,
@@ -62,6 +65,7 @@ import {
   History,
   Tv,
   Film,
+  Ticket,
   Scale,
   Menu,
   X,
@@ -276,7 +280,8 @@ type PortalSection =
   | 'old_transactions'      // 9. Old Transactions
   | 'iptv_pack'             // 10. IPTV PACK
   | 'ott_recharge'          // 11. OTT Recharge
-  | 'offline_appeal';       // 12. Offline Appeal
+  | 'offline_appeal'        // 12. Offline Appeal
+  | 'my_enquiries';         // 13. My Enquiries
 
 export interface CustomerAccountPageProps {
   brandScope?: CompanyScopeId;
@@ -362,18 +367,23 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
 
   // Auth View State for Unauthenticated Visitors: 'login' | 'register' | 'forgot_password'
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot_password'>(() => {
-    if (location.pathname === '/register') return 'register';
+    const params = new URLSearchParams(location.search);
+    if (location.pathname === '/register' || params.get('tab') === 'register') return 'register';
     return 'login';
   });
 
-  // Sync auth mode with route if path changes
+  // Sync auth mode and retailer flag with route / query params if changed
   useEffect(() => {
-    if (location.pathname === '/register') {
+    const params = new URLSearchParams(location.search);
+    if (location.pathname === '/register' || params.get('tab') === 'register') {
       setAuthMode('register');
-    } else if (location.pathname === '/login') {
+    } else if (location.pathname === '/login' || params.get('tab') === 'login') {
       setAuthMode('login');
     }
-  }, [location.pathname]);
+    if (params.get('retailer') === '1') {
+      setIsRetailerReg(true);
+    }
+  }, [location.pathname, location.search]);
 
   // Redirect authenticated Admins to Admin Console; Keep authenticated customers on this page
   useEffect(() => {
@@ -652,8 +662,16 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
         : TICKET_SUBJECTS[0]
     );
   }, [effectiveScope, currentUser?.uid]);
+  const [ticketTitle, setTicketTitle] = useState('');
   const [ticketPriority, setTicketPriority] = useState<'low' | 'medium' | 'high' | 'urgent'>('medium');
   const [ticketDescription, setTicketDescription] = useState('');
+  const [ticketCustomValues, setTicketCustomValues] = useState<Record<string, string>>({});
+  const supportFormConfig = useFormConfig('support', effectiveScope);
+  const getSupportBF = (key: string) => supportFormConfig.builtInFields?.find(f => f.key === key);
+  const sfSubject = getSupportBF('subject');
+  const sfCategory = getSupportBF('category');
+  const sfPriority = getSupportBF('priority');
+  const sfDesc = getSupportBF('description');
   const [isSubmittingTicket, setIsSubmittingTicket] = useState(false);
 
   // Internet Password Change State
@@ -1061,20 +1079,53 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
     }
   };
 
-  const handleCreateTicket = (e: React.FormEvent) => {
+  const handleCreateTicket = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!ticketTitle.trim()) {
+      error('Validation Error', 'Please enter a subject for your support ticket.');
+      return;
+    }
     if (!ticketDescription.trim()) {
-      error('Validation Error', 'Please describe the technical grievance or requirement.');
+      error('Validation Error', 'Please describe the issue or requirement.');
       return;
     }
 
     setIsSubmittingTicket(true);
-    setTimeout(() => {
+    try {
       const prefix = effectiveScope === 'am-distributors' ? 'DEPOT' : effectiveScope === 'nexalus-innovations' ? 'CCTV' : 'TKT';
       const newTicketId = `${prefix}-${Math.floor(10000 + Math.random() * 90000)}`;
+      const fullSubject = `${ticketTitle.trim()} (${ticketSubject})`;
+      const customLines = Object.entries(ticketCustomValues)
+        .filter(([, v]) => String(v).trim() !== '')
+        .map(([k, v]) => `${k}: ${v}`)
+        .join('\n');
+      const combinedMessage = [
+        `Category: ${ticketSubject}`,
+        `Priority: ${ticketPriority.toUpperCase()}`,
+        customLines,
+        ticketDescription.trim()
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      await submitEnquiry({
+        customerName: currentUser?.displayName || [currentUser?.firstName, currentUser?.lastName].filter(Boolean).join(' ') || 'Customer',
+        phone: currentUser?.phone || 'Not provided',
+        email: currentUser?.email || 'Not provided',
+        location: currentUser?.city || currentUser?.deliveryAddress?.city || 'Not specified',
+        message: combinedMessage,
+        enquiryType: 'service',
+        brandId: effectiveScope === 'am-distributors' ? 'am-distributors' : effectiveScope === 'nexalus-innovations' ? 'nexalus-innovations' : 'nexalus',
+        websiteId: effectiveScope,
+        websiteName: companyMeta.shortName,
+        sourcePage: `${window.location.pathname}#support-ticket`,
+        productOrServiceName: fullSubject
+      });
+
       const newTicket = {
         id: newTicketId,
-        subject: ticketSubject,
+        subject: fullSubject,
+        category: ticketSubject,
         priority: ticketPriority,
         status: 'Open',
         date: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
@@ -1089,11 +1140,16 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
         } catch {}
         return updated;
       });
-      setIsSubmittingTicket(false);
       setIsNewTicketModalOpen(false);
+      setTicketTitle('');
       setTicketDescription('');
+      setTicketCustomValues({});
       success('Ticket Raised Successfully', `Your support ticket #${newTicketId} has been assigned to ${companyMeta.shortName} team.`);
-    }, 900);
+    } catch (err: any) {
+      error('Ticket Error', err.message || 'Could not submit support ticket.');
+    } finally {
+      setIsSubmittingTicket(false);
+    }
   };
 
   const handleRechargeSubmit = () => {
@@ -1321,7 +1377,7 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
                           required
                           placeholder="Shop / Business Name *"
                           value={regBusinessName}
-                          onChange={(e) => setRegBusinessName(e.target.value)}
+                          onChange={(e) => setRegBusinessName(toCamelTitleCase(e.target.value))}
                           className="w-full px-3 py-2 rounded-lg border border-emerald-200 bg-white text-sm"
                         />
                         <input
@@ -1376,7 +1432,7 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
                           placeholder="e.g. Pranoday"
                           value={regFirstName}
                           onChange={e => {
-                            setRegFirstName(e.target.value);
+                            setRegFirstName(toCamelTitleCase(e.target.value));
                             setRegFullName(`${e.target.value} ${regLastName}`.trim());
                           }}
                           required
@@ -1398,7 +1454,7 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
                           placeholder="e.g. Jadhav"
                           value={regLastName}
                           onChange={e => {
-                            setRegLastName(e.target.value);
+                            setRegLastName(toCamelTitleCase(e.target.value));
                             setRegFullName(`${regFirstName} ${e.target.value}`.trim());
                           }}
                           required
@@ -1524,7 +1580,7 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
                       autoComplete="street-address"
                       placeholder="e.g. Flat 302, Sai Residency, Shivaji Nagar"
                       value={regAddress}
-                      onChange={e => setRegAddress(e.target.value)}
+                      onChange={e => setRegAddress(toCamelTitleCase(e.target.value))}
                       required
                       className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600 focus:bg-white transition-colors"
                     />
@@ -1541,7 +1597,7 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
                         autoComplete="address-level2"
                         list="maharashtra-city-options"
                         value={regCity}
-                        onChange={e => setRegCity(e.target.value)}
+                        onChange={e => setRegCity(toCamelTitleCase(e.target.value))}
                         placeholder="e.g. Chiplun, Sangli"
                         required
                         className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600 focus:bg-white transition-colors"
@@ -1720,8 +1776,8 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
             )}
 
             <div className="pt-6 border-t border-slate-100 text-center">
-              <Link to="/" className="text-xs font-bold text-slate-400 hover:text-blue-600 transition-colors">
-                ← Return to Nexalus Homepage
+              <Link to={companyMeta.homeUrl} className="text-xs font-bold text-slate-400 hover:text-blue-600 transition-colors">
+                ← Return to {effectiveScope === 'nexalus-llp' ? 'Nexalus Homepage' : companyMeta.shortName}
               </Link>
             </div>
           </div>
@@ -1824,10 +1880,7 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
           { id: 'portal_password', label: 'Portal Password Change', icon: <Lock className="w-4 h-4" /> },
           { id: 'payments', label: 'Payments (Recharge)', icon: <CreditCard className="w-4 h-4" /> },
           { id: 'support_tickets', label: 'My Support Tickets', badge: ticketsList.length > 0 ? ticketsList.length : undefined, icon: <HelpCircle className="w-4 h-4" /> },
-          { id: 'old_transactions', label: 'Old Transactions', icon: <History className="w-4 h-4" /> },
-          { id: 'iptv_pack', label: 'IPTV PACK', icon: <Tv className="w-4 h-4" /> },
-          { id: 'ott_recharge', label: 'OTT Recharge', icon: <Film className="w-4 h-4" /> },
-          { id: 'offline_appeal', label: 'Offline Appeal', icon: <Scale className="w-4 h-4" /> }
+          { id: 'old_transactions', label: 'Old Transactions & Enquiries', badge: scopedInquiries.length > 0 ? scopedInquiries.length : undefined, icon: <History className="w-4 h-4" /> }
         ]
   );
 
@@ -1868,6 +1921,33 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
           products={[]}
           onLogout={logout}
         />
+      </div>
+    );
+  }
+
+  if (isAuthenticated && isCustomer && currentUser?.accountType === 'retailer' && effectiveScope !== 'am-distributors') {
+    return (
+      <div className="min-h-[70vh] flex items-center justify-center px-4 py-12 bg-slate-50">
+        <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 shadow-sm p-8 text-center space-y-4">
+          <h2 className="text-xl font-bold text-slate-900">A.M. Distributors Retailer Account</h2>
+          <p className="text-sm text-slate-600">
+            Your account is registered as an A.M. Distributors Retailer. Please use the A.M. Distributors Retailer Portal to manage wholesale orders.
+          </p>
+          <div className="flex flex-col gap-2">
+            <button
+              onClick={() => navigate('/brands/am-distributors/account')}
+              className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 text-white text-sm font-bold hover:bg-emerald-700 cursor-pointer"
+            >
+              Go to A.M. Distributors Retailer Portal
+            </button>
+            <button
+              onClick={logout}
+              className="w-full py-2.5 px-4 rounded-xl border border-slate-200 text-slate-700 text-sm font-bold hover:bg-slate-50 cursor-pointer"
+            >
+              Logout
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
@@ -2769,7 +2849,7 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
                       </div>
                     )}
 
-                    {isChildCompany && scopedInquiries.filter(i => !i.linkedOrderId).length > 0 && (
+                    {scopedInquiries.filter(i => !i.linkedOrderId).length > 0 && (
                       <div className="space-y-3 pt-2">
                         <div className="flex items-center justify-between">
                           <h3 className="text-sm font-black text-slate-900">
@@ -3755,49 +3835,78 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
             )}
 
             {/* ------------------------------------------------------------- */}
-            {/* 9. OLD TRANSACTIONS */}
+            {/* 9. OLD TRANSACTIONS & ENQUIRIES */}
             {/* ------------------------------------------------------------- */}
             {activeSection === 'old_transactions' && (
               <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/90 shadow-xs space-y-6 animate-in fade-in duration-200">
                 <div className="border-b border-slate-100 pb-4">
                   <h2 className="text-lg font-black text-slate-900 tracking-tight">
-                    Old Transactions &amp; Billing Ledger
+                    Old Enquiries &amp; Request History ({scopedInquiries.length})
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Complete historical log of payment transactions processed through the portal.
+                    Complete historical log of all enquiries and quote requests submitted through your account.
                   </p>
                 </div>
 
-                <div className="overflow-x-auto">
-                  <table className="w-full text-xs text-left">
-                    <thead className="bg-slate-50 text-slate-500 uppercase font-bold text-[10px] border-b border-slate-200">
-                      <tr>
-                        <th className="py-3 px-4">Transaction ID</th>
-                        <th className="py-3 px-4">Date &amp; Time</th>
-                        <th className="py-3 px-4">Gateway Reference</th>
-                        <th className="py-3 px-4">Pack Name</th>
-                        <th className="py-3 px-4">Amount</th>
-                        <th className="py-3 px-4">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {SAMPLE_TRANSACTIONS.map(txn => (
-                        <tr key={txn.txnId} className="hover:bg-slate-50">
-                          <td className="py-3 px-4 font-mono font-bold text-blue-700">{txn.txnId}</td>
-                          <td className="py-3 px-4 text-slate-600">{txn.date}</td>
-                          <td className="py-3 px-4 font-mono text-slate-500 text-[11px]">{txn.gatewayRef}</td>
-                          <td className="py-3 px-4 font-medium text-slate-900">{txn.pack}</td>
-                          <td className="py-3 px-4 font-black text-slate-900">{txn.amount}</td>
-                          <td className="py-3 px-4">
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                              {txn.status}
-                            </span>
-                          </td>
+                {scopedInquiries.length === 0 ? (
+                  <div className="py-12 text-center space-y-2">
+                    <FileText className="w-8 h-8 text-slate-300 mx-auto" />
+                    <div className="text-sm font-bold text-slate-700">No Old Enquiries Found</div>
+                    <p className="text-xs text-slate-500">
+                      Any quote, coverage, or service enquiry you submit will appear here with live status updates.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-xl border border-slate-200">
+                    <table className="w-full text-xs text-left">
+                      <thead className="bg-slate-50 text-slate-500 uppercase font-bold text-[10px] border-b border-slate-200">
+                        <tr>
+                          <th className="py-3 px-4">Date &amp; Ref</th>
+                          <th className="py-3 px-4">Product / Service</th>
+                          <th className="py-3 px-4">Location &amp; Details</th>
+                          <th className="py-3 px-4">Status</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 bg-white">
+                        {scopedInquiries.map(inq => (
+                          <tr key={inq.id} className="hover:bg-slate-50">
+                            <td className="py-3 px-4 whitespace-nowrap">
+                              <div className="font-bold text-slate-900">
+                                {inq.createdAt ? formatDateIndian(inq.createdAt) : 'Recent'}
+                              </div>
+                              <div className="text-[10px] font-mono text-blue-700 font-bold">#{inq.id}</div>
+                            </td>
+                            <td className="py-3 px-4">
+                              <div className="font-bold text-slate-900">
+                                {inq.productOrServiceName || 'General Enquiry'}
+                              </div>
+                              <div className="text-[11px] text-slate-500 capitalize">
+                                {inq.enquiryType || 'enquiry'}
+                              </div>
+                            </td>
+                            <td className="py-3 px-4 max-w-xs">
+                              <div className="font-semibold text-slate-800">{inq.location || '—'}</div>
+                              <div className="text-[11px] text-slate-500 line-clamp-2">{inq.message}</div>
+                            </td>
+                            <td className="py-3 px-4 whitespace-nowrap">
+                              <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase ${
+                                inq.status === 'converted'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : inq.status === 'in_progress'
+                                  ? 'bg-blue-100 text-blue-700'
+                                  : inq.status === 'closed'
+                                  ? 'bg-slate-100 text-slate-600'
+                                  : 'bg-amber-100 text-amber-800'
+                              }`}>
+                                {(inq.status || 'new').replace(/_/g, ' ')}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
             )}
 
@@ -3972,6 +4081,82 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
                 </div>
               </div>
             )}
+
+            {/* 13. MY ENQUIRIES */}
+            {activeSection === 'my_enquiries' && (
+              <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/90 shadow-xs p-6 sm:p-8 space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-100">
+                  <div>
+                    <h2 className="text-lg font-black text-slate-900">
+                      My Submitted Enquiries ({scopedInquiries.length})
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Track all quote, coverage, service, and contact enquiries submitted under your account.
+                    </p>
+                  </div>
+                </div>
+
+                {scopedInquiries.length === 0 ? (
+                  <div className="py-12 text-center space-y-2">
+                    <FileText className="w-8 h-8 text-slate-300 mx-auto" />
+                    <div className="text-sm font-bold text-slate-700">No Enquiries Yet</div>
+                    <p className="text-xs text-slate-500">
+                      Any quote, coverage, or service enquiry you submit will appear here with live status updates.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-xl border border-slate-200">
+                    <table className="w-full text-xs text-left">
+                      <thead className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase text-slate-500">
+                        <tr>
+                          <th className="py-3 px-4">Date &amp; Ref</th>
+                          <th className="py-3 px-4">Product / Service</th>
+                          <th className="py-3 px-4">Location &amp; Details</th>
+                          <th className="py-3 px-4">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 bg-white">
+                        {scopedInquiries.map(inq => (
+                          <tr key={inq.id} className="hover:bg-slate-50/70">
+                            <td className="py-3 px-4 whitespace-nowrap">
+                              <div className="font-bold text-slate-900">
+                                {inq.createdAt ? formatDateIndian(inq.createdAt) : 'Recent'}
+                              </div>
+                              <div className="text-[10px] font-mono text-slate-400">#{inq.id}</div>
+                            </td>
+                            <td className="py-3 px-4">
+                              <div className="font-bold text-slate-900">
+                                {inq.productOrServiceName || 'General Enquiry'}
+                              </div>
+                              <div className="text-[11px] text-slate-500 capitalize">
+                                {inq.enquiryType || 'enquiry'}
+                              </div>
+                            </td>
+                            <td className="py-3 px-4 max-w-xs">
+                              <div className="font-semibold text-slate-800">{inq.location || '—'}</div>
+                              <div className="text-[11px] text-slate-500 line-clamp-2">{inq.message}</div>
+                            </td>
+                            <td className="py-3 px-4 whitespace-nowrap">
+                              <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase ${
+                                inq.status === 'converted'
+                                  ? 'bg-emerald-100 text-emerald-700'
+                                  : inq.status === 'in_progress'
+                                  ? 'bg-blue-100 text-blue-700'
+                                  : inq.status === 'closed'
+                                  ? 'bg-slate-100 text-slate-600'
+                                  : 'bg-amber-100 text-amber-700'
+                              }`}>
+                                {(inq.status || 'new').replace(/_/g, ' ')}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
           </main>
         </div>
       </div>
@@ -4100,88 +4285,112 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
       {/* ===================================================================== */}
       {isNewTicketModalOpen && (
         <div className="fixed inset-0 z-[999] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-3xl max-w-lg w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200 p-6 sm:p-8 space-y-5">
+          <div className="bg-white rounded-3xl max-w-md w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200 p-6 space-y-5">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div>
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center border border-indigo-100">
+                  <Ticket className="w-4 h-4" />
+                </div>
                 <h3 className="text-base font-black text-slate-900">
-                  {effectiveScope === 'am-distributors'
-                    ? 'Create Wholesale / Route Inquiry'
-                    : effectiveScope === 'nexalus-innovations'
-                    ? 'Raise AMC / Hardware Support Ticket'
-                    : 'Create Support Ticket'}
+                  {supportFormConfig.formTitle || 'Create Support Ticket'}
                 </h3>
-                <p className="text-xs text-slate-500">
-                  {effectiveScope === 'am-distributors'
-                    ? 'Select your distribution or cold-chain logistics inquiry category.'
-                    : effectiveScope === 'nexalus-innovations'
-                    ? 'Select your CCTV surveillance or hardware maintenance grievance.'
-                    : 'Select your grievance subject from the standardized support categories.'}
-                </p>
               </div>
               <button
                 type="button"
                 onClick={() => setIsNewTicketModalOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
             <form onSubmit={handleCreateTicket} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                  Grievance Category / Subject <span className="text-rose-500">*</span>
-                </label>
-                <select
-                  value={ticketSubject}
-                  onChange={e => setTicketSubject(e.target.value)}
-                  className="w-full px-3 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600 focus:bg-white transition-colors"
-                >
-                  {currentTicketSubjects.map((subj, idx) => (
-                    <option key={idx} value={subj}>
-                      {idx + 1}. {subj}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                  Priority Level
-                </label>
-                <div className="grid grid-cols-4 gap-2 text-xs">
-                  {(['low', 'medium', 'high', 'urgent'] as const).map(p => (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => setTicketPriority(p)}
-                      className={`py-2 rounded-xl font-bold uppercase text-[10px] border transition-all cursor-pointer ${
-                        ticketPriority === p
-                          ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                      }`}
-                    >
-                      {p}
-                    </button>
-                  ))}
+              {sfSubject?.visible !== false && (
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
+                    {sfSubject?.label || 'Subject'} {(sfSubject?.required ?? true) && <span className="text-rose-500">*</span>}
+                  </label>
+                  <input
+                    type="text"
+                    required={sfSubject?.required ?? true}
+                    value={ticketTitle}
+                    onChange={e => setTicketTitle(toCamelTitleCase(e.target.value))}
+                    placeholder={
+                      sfSubject?.placeholder ||
+                      (effectiveScope === 'am-distributors'
+                        ? 'e.g., Deep freezer cooling drop or morning route delay'
+                        : effectiveScope === 'nexalus-innovations'
+                        ? 'e.g., Inverter overheating or NVR camera offline'
+                        : 'e.g., Fiber connection drop or ONT red LED')
+                    }
+                    className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                  />
                 </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                {sfCategory?.visible !== false && (
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
+                      {sfCategory?.label || 'Category'}
+                    </label>
+                    <select
+                      value={ticketSubject}
+                      onChange={e => setTicketSubject(e.target.value)}
+                      className="w-full px-3 py-2.5 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                    >
+                      {currentTicketSubjects.map((subj, idx) => (
+                        <option key={idx} value={subj}>
+                          {subj}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {sfPriority?.visible !== false && (
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
+                      {sfPriority?.label || 'Priority'}
+                    </label>
+                    <select
+                      value={ticketPriority}
+                      onChange={e => setTicketPriority(e.target.value as any)}
+                      className="w-full px-3 py-2.5 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                    >
+                      <option value="low">Low</option>
+                      <option value="medium">Medium</option>
+                      <option value="high">High</option>
+                      <option value="urgent">Urgent</option>
+                    </select>
+                  </div>
+                )}
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                  Detailed Description <span className="text-rose-500">*</span>
-                </label>
-                <textarea
-                  rows={4}
-                  value={ticketDescription}
-                  onChange={e => setTicketDescription(e.target.value)}
-                  required
-                  placeholder="Provide details about the issue (e.g. speed test results, red LED on ONT, router restarts)..."
-                  className="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600 focus:bg-white transition-colors"
-                />
-              </div>
+              <DynamicFormFields
+                formKey="support"
+                companyScope={effectiveScope}
+                values={ticketCustomValues}
+                onChange={setTicketCustomValues}
+              />
 
-              <div className="pt-2 flex items-center justify-end gap-3">
+              {sfDesc?.visible !== false && (
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
+                    {sfDesc?.label || 'Description'} {(sfDesc?.required ?? true) && <span className="text-rose-500">*</span>}
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={ticketDescription}
+                    onChange={e => setTicketDescription(e.target.value)}
+                    required={sfDesc?.required ?? true}
+                    placeholder={sfDesc?.placeholder || 'Provide clear details, order/serial numbers, or steps to reproduce...'}
+                    className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-colors"
+                  />
+                </div>
+              )}
+
+              <div className="pt-2 flex items-center justify-end gap-2.5">
                 <Button
                   type="button"
                   variant="outline"
@@ -4195,10 +4404,9 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
                   variant="primary"
                   size="md"
                   isLoading={isSubmittingTicket}
-                  icon={<Send className="w-4 h-4" />}
-                  className="font-bold shadow-md shadow-blue-600/20"
+                  className="font-bold bg-indigo-600 hover:bg-indigo-700 shadow-md shadow-indigo-600/20"
                 >
-                  Submit Ticket
+                  {supportFormConfig.submitButtonLabel || 'Submit Ticket'}
                 </Button>
               </div>
             </form>

@@ -13,7 +13,7 @@ import {
 } from '../../firebase/services';
 import { DocumentViewerModal } from '../../components/common/DocumentViewerModal';
 import { formatIndianCurrency, formatDateIndian } from '../../utils/documentGenerator';
-import { PlanOrder, BrandId, AmRoute, AmVehicle } from '../../types';
+import { PlanOrder, BrandId, AmRoute, AmVehicle, AmSalesPerson } from '../../types';
 import { db } from '../../firebase/config';
 import { collection, getDocs } from 'firebase/firestore';
 import { Input, TextArea, Select } from '../../components/common/Input';
@@ -124,18 +124,30 @@ export const AdminOrdersPage: React.FC = () => {
   const [assignedEngineer, setAssignedEngineer] = useState('');
   const [assignedRouteId, setAssignedRouteId] = useState('');
   const [assignedVehicleId, setAssignedVehicleId] = useState('');
+  const [assignedSalesPersonId, setAssignedSalesPersonId] = useState('');
   const [amRoutes, setAmRoutes] = useState<AmRoute[]>([]);
   const [amVehicles, setAmVehicles] = useState<AmVehicle[]>([]);
+  const [amSalesPersons, setAmSalesPersons] = useState<AmSalesPerson[]>([]);
 
   useEffect(() => {
+    try {
+      const cachedSales = localStorage.getItem('nexalus_am_sales_persons');
+      if (cachedSales) setAmSalesPersons(JSON.parse(cachedSales));
+    } catch {}
     if (!db) return;
     Promise.all([
       getDocs(collection(db, 'am_routes')),
-      getDocs(collection(db, 'am_vehicles'))
+      getDocs(collection(db, 'am_vehicles')),
+      getDocs(collection(db, 'am_sales_persons'))
     ])
-      .then(([rSnap, vSnap]) => {
+      .then(([rSnap, vSnap, sSnap]) => {
         setAmRoutes(rSnap.docs.map(d => ({ id: d.id, ...d.data() } as AmRoute)));
         setAmVehicles(vSnap.docs.map(d => ({ id: d.id, ...d.data() } as AmVehicle)));
+        const sList = sSnap.docs.map(d => ({ id: d.id, ...d.data() } as AmSalesPerson));
+        if (sList.length > 0) {
+          setAmSalesPersons(sList);
+          try { localStorage.setItem('nexalus_am_sales_persons', JSON.stringify(sList)); } catch {}
+        }
       })
       .catch(() => {});
   }, []);
@@ -277,6 +289,7 @@ export const AdminOrdersPage: React.FC = () => {
     setAssignedEngineer('');
     setAssignedRouteId('');
     setAssignedVehicleId('');
+    setAssignedSalesPersonId('');
     setIsCreateModalOpen(true);
   };
 
@@ -302,6 +315,7 @@ export const AdminOrdersPage: React.FC = () => {
     setAssignedEngineer(order.assignedEngineer || '');
     setAssignedRouteId(order.assignedRouteId || '');
     setAssignedVehicleId(order.assignedVehicleId || '');
+    setAssignedSalesPersonId(order.assignedSalesPersonId || '');
     setIsEditModalOpen(true);
   };
 
@@ -344,7 +358,10 @@ export const AdminOrdersPage: React.FC = () => {
           assignedRouteId: assignedRouteId || undefined,
           assignedRouteName: amRoutes.find(r => r.id === assignedRouteId)?.name || undefined,
           assignedVehicleId: assignedVehicleId || undefined,
-          assignedVehicleNumber: amVehicles.find(v => v.id === assignedVehicleId)?.vehicleNumber || undefined
+          assignedVehicleNumber: amVehicles.find(v => v.id === assignedVehicleId)?.vehicleNumber || undefined,
+          assignedSalesPersonId: assignedSalesPersonId || undefined,
+          assignedSalesPersonName: amSalesPersons.find(s => s.id === assignedSalesPersonId)?.name || undefined,
+          assignedSalesPersonPhone: amSalesPersons.find(s => s.id === assignedSalesPersonId)?.phone || undefined
         });
 
         if (updated) {
@@ -387,6 +404,9 @@ export const AdminOrdersPage: React.FC = () => {
           assignedRouteName: amRoutes.find(r => r.id === assignedRouteId)?.name || undefined,
           assignedVehicleId: assignedVehicleId || undefined,
           assignedVehicleNumber: amVehicles.find(v => v.id === assignedVehicleId)?.vehicleNumber || undefined,
+          assignedSalesPersonId: assignedSalesPersonId || undefined,
+          assignedSalesPersonName: amSalesPersons.find(s => s.id === assignedSalesPersonId)?.name || undefined,
+          assignedSalesPersonPhone: amSalesPersons.find(s => s.id === assignedSalesPersonId)?.phone || undefined,
           brandId: assignedBrand,
           companyId: assignedComp
         });
@@ -665,16 +685,22 @@ export const AdminOrdersPage: React.FC = () => {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full min-w-[1080px] text-left text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider font-extrabold text-[10px]">
                 <tr>
-                  <th className="px-4 py-3.5">Booking Time & Date</th>
-                  <th className="px-4 py-3.5">Customer</th>
-                  <th className="px-4 py-3.5">Plan & Tariff</th>
-                  <th className="px-4 py-3.5">Installation Location</th>
-                  <th className="px-4 py-3.5">Payment & Slot</th>
-                  <th className="px-4 py-3.5">Status</th>
-                  <th className="px-4 py-3.5 text-right">Actions</th>
+                  <th className="px-3.5 py-3.5 w-[125px] whitespace-nowrap">Booking Time &amp; Date</th>
+                  <th className="px-3.5 py-3.5 min-w-[175px]">Customer</th>
+                  <th className="px-3.5 py-3.5 min-w-[195px]">
+                    {effectiveConsole === 'am-distributors' ? 'Order & Amount' : 'Plan & Tariff'}
+                  </th>
+                  <th className="px-3.5 py-3.5 min-w-[165px]">
+                    {effectiveConsole === 'am-distributors' || effectiveConsole === 'nexalus-innovations'
+                      ? 'Delivery Location'
+                      : 'Installation Location'}
+                  </th>
+                  <th className="px-3.5 py-3.5 min-w-[190px]">Assigned Vehicle &amp; Route</th>
+                  <th className="px-3.5 py-3.5 w-[165px]">Status</th>
+                  <th className="px-3.5 py-3.5 w-[115px] text-right whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -694,9 +720,13 @@ export const AdminOrdersPage: React.FC = () => {
                   const color = statusColors[order.status] || statusColors.new;
 
                   return (
-                    <tr key={order.id} className="hover:bg-slate-50/70 transition-colors">
+                    <tr
+                      key={order.id}
+                      onClick={() => openEditModal(order)}
+                      className="hover:bg-slate-50/70 transition-colors cursor-pointer align-top"
+                    >
                       {/* Booking Time & Date (Prominent time, no booking ID) */}
-                      <td className="px-4 py-3.5 whitespace-nowrap">
+                      <td className="px-3.5 py-3.5 whitespace-nowrap">
                         <div className="font-extrabold text-slate-900 text-xs flex items-center gap-1.5">
                           <Clock className="w-3.5 h-3.5 text-blue-600" />
                           <span>
@@ -720,7 +750,7 @@ export const AdminOrdersPage: React.FC = () => {
                       </td>
 
                       {/* Customer Info */}
-                      <td className="px-4 py-3.5">
+                      <td className="px-3.5 py-3.5 max-w-[210px]">
                         <div className="font-bold text-slate-900 flex items-center gap-1.5">
                           <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           <span>{order.customerName}</span>
@@ -750,7 +780,7 @@ export const AdminOrdersPage: React.FC = () => {
                       </td>
 
                       {/* Plan & Tariff / FMCG Supply */}
-                      <td className="px-4 py-3.5">
+                      <td className="px-3.5 py-3.5 max-w-[230px]">
                         <div className="font-bold text-slate-900 flex items-center gap-1.5">
                           {order.companyId === 'am-distributors' || order.brandId === 'am-distributors' ? (
                             <Package className="w-3.5 h-3.5 text-teal-600 shrink-0" />
@@ -765,18 +795,18 @@ export const AdminOrdersPage: React.FC = () => {
                               : `${order.providerName} - ${order.planName}`}
                           </span>
                         </div>
-                        <div className="flex items-center gap-2 mt-1">
-                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-bold text-[10px] border border-slate-200">
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-bold text-[10px] border border-slate-200 whitespace-nowrap">
                             {order.speed || 'Standard'}
                           </span>
-                          <span className="font-extrabold text-slate-900 text-[11px]">
+                          <span className="font-extrabold text-slate-900 text-[11px] whitespace-nowrap">
                             ₹{order.price} <span className="text-[10px] font-normal text-slate-500">/{order.billingPeriod || 'unit'}</span>
                           </span>
                         </div>
                       </td>
 
                       {/* Location */}
-                      <td className="px-4 py-3.5">
+                      <td className="px-3.5 py-3.5 max-w-[205px]">
                         <div className="font-bold text-slate-800 flex items-center gap-1">
                           <MapPin className="w-3 h-3 text-rose-500 shrink-0" />
                           <span>{order.city} ({order.pincode})</span>
@@ -786,30 +816,90 @@ export const AdminOrdersPage: React.FC = () => {
                         </div>
                       </td>
 
-                      {/* Payment Status & Method (Interactive selector, Record Payment button removed) */}
-                      <td className="px-4 py-3.5">
-                        <div className="space-y-1.5">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <select
-                              value={order.paymentStatus || 'pending'}
-                              onChange={(e) => handlePaymentStatusChange(order, e.target.value as 'pending' | 'paid')}
-                              className={`text-[10px] font-black uppercase tracking-wider px-2 py-1 rounded-lg border cursor-pointer outline-none transition-all ${
-                                order.paymentStatus === 'paid'
-                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
-                                  : 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'
-                              }`}
-                              title="Click to toggle Payment Status"
-                            >
-                              <option value="pending">⏳ Payment Pending</option>
-                              <option value="paid">✓ Paid &amp; Confirmed</option>
-                            </select>
-                          </div>
-                          <div className="text-[11px] font-bold text-slate-700 uppercase tracking-tight">
-                            {order.paymentMethod ? order.paymentMethod.replace(/_/g, ' ') : 'Pay On Install'}
-                          </div>
-                          {order.paymentDetails?.receiptNumber && (
-                            <div className="text-[10px] font-mono font-bold text-blue-700">
-                              RCP: {order.paymentDetails.receiptNumber}
+                      {/* Assigned Vehicle & Route */}
+                      <td className="px-3.5 py-3.5 min-w-[190px]" onClick={e => e.stopPropagation()}>
+                        <div className="space-y-1.5 text-xs">
+                          <select
+                            value={order.assignedVehicleId || ''}
+                            onChange={async (e) => {
+                              const vehId = e.target.value;
+                              const veh = amVehicles.find(v => v.id === vehId);
+                              try {
+                                await updatePlanOrder(order.id, {
+                                  assignedVehicleId: veh?.id || '',
+                                  assignedVehicleNumber: veh?.vehicleNumber || '',
+                                  assignedRouteId: veh?.assignedRouteId || order.assignedRouteId || '',
+                                  assignedRouteName: veh?.assignedRouteName || order.assignedRouteName || '',
+                                  assignedEngineer: veh?.driverName
+                                    ? `${veh.driverName}${veh.driverPhone ? ` (${veh.driverPhone})` : ''}`
+                                    : order.assignedEngineer || ''
+                                });
+                                success(
+                                  'Vehicle Assigned',
+                                  veh ? `${veh.vehicleNumber} assigned to order.` : 'Vehicle unassigned.'
+                                );
+                              } catch (err: any) {
+                                error('Assign Failed', err.message || 'Could not assign vehicle.');
+                              }
+                            }}
+                            className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg border cursor-pointer outline-none w-full min-w-[165px] ${
+                              order.assignedVehicleNumber
+                                ? 'bg-sky-50 text-sky-800 border-sky-200'
+                                : 'bg-slate-50 text-slate-600 border-slate-200'
+                            }`}
+                          >
+                            <option value="">Assign Vehicle...</option>
+                            {amVehicles.map(v => (
+                              <option key={v.id} value={v.id}>
+                                {v.vehicleNumber} ({v.driverName})
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            value={order.assignedSalesPersonId || ''}
+                            onChange={async (e) => {
+                              const spId = e.target.value;
+                              const sp = amSalesPersons.find(s => s.id === spId);
+                              try {
+                                await updatePlanOrder(order.id, {
+                                  assignedSalesPersonId: sp?.id || '',
+                                  assignedSalesPersonName: sp?.name || '',
+                                  assignedSalesPersonPhone: sp?.phone || ''
+                                });
+                                success(
+                                  'Sales Person Assigned',
+                                  sp ? `${sp.name} assigned to order.` : 'Sales person unassigned.'
+                                );
+                              } catch (err: any) {
+                                error('Assign Failed', err.message || 'Could not assign sales person.');
+                              }
+                            }}
+                            className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg border cursor-pointer outline-none w-full min-w-[165px] ${
+                              order.assignedSalesPersonName
+                                ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                                : 'bg-slate-50 text-slate-600 border-slate-200'
+                            }`}
+                          >
+                            <option value="">Assign Sales Person...</option>
+                            {amSalesPersons.map(sp => (
+                              <option key={sp.id} value={sp.id}>
+                                {sp.name}{sp.phone ? ` (${sp.phone})` : ''}
+                              </option>
+                            ))}
+                          </select>
+                          {order.assignedRouteName && (
+                            <div className="text-[11px] font-bold text-slate-800">
+                              Route: {order.assignedRouteName}
+                            </div>
+                          )}
+                          {order.assignedSalesPersonName && (
+                            <div className="text-[10px] font-medium text-indigo-700">
+                              Sales: {order.assignedSalesPersonName}{order.assignedSalesPersonPhone ? ` (${order.assignedSalesPersonPhone})` : ''}
+                            </div>
+                          )}
+                          {order.assignedEngineer && (
+                            <div className="text-[10px] font-medium text-emerald-700">
+                              Driver/Tech: {order.assignedEngineer}
                             </div>
                           )}
                           <div className="text-[10px] text-slate-500 flex items-center gap-1">
@@ -820,7 +910,7 @@ export const AdminOrdersPage: React.FC = () => {
                       </td>
 
                       {/* Status */}
-                      <td className="px-4 py-3.5">
+                      <td className="px-3.5 py-3.5 w-[165px]" onClick={e => e.stopPropagation()}>
                         <div className="space-y-1.5">
                           <select
                             value={order.status}
@@ -833,7 +923,7 @@ export const AdminOrdersPage: React.FC = () => {
                                 error('Update Failed', err.message || 'Could not update status.');
                               }
                             }}
-                            className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full border cursor-pointer focus:outline-hidden ${color.bg} ${color.text} ${color.border}`}
+                            className={`w-full text-[10px] font-black uppercase tracking-wider px-2.5 py-1.5 rounded-full border cursor-pointer focus:outline-hidden ${color.bg} ${color.text} ${color.border}`}
                             title="Change Order Status"
                           >
                             <option value="new">New</option>
@@ -897,7 +987,7 @@ export const AdminOrdersPage: React.FC = () => {
                       </td>
 
                       {/* Actions */}
-                      <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                      <td className="px-3.5 py-3.5 w-[115px] text-right whitespace-nowrap" onClick={e => e.stopPropagation()}>
                         <div className="inline-flex items-center gap-1.5">
 
 
@@ -990,7 +1080,7 @@ export const AdminOrdersPage: React.FC = () => {
             />
 
             <Select
-              label="Installation City *"
+              label={effectiveConsole === 'am-distributors' || effectiveConsole === 'nexalus-innovations' ? 'Delivery City *' : 'Installation City *'}
               value={city}
               onChange={(e) => setCity(e.target.value)}
               options={MAHARASHTRA_CITIES.map((c) => ({ value: c, label: c }))}
@@ -1000,7 +1090,7 @@ export const AdminOrdersPage: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="sm:col-span-2">
               <Input
-                label="Full Installation Address *"
+                label={effectiveConsole === 'am-distributors' || effectiveConsole === 'nexalus-innovations' ? 'Full Delivery Address *' : 'Full Installation Address *'}
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 placeholder="House No, Society / Bldg, Road, Landmark"
@@ -1054,25 +1144,25 @@ export const AdminOrdersPage: React.FC = () => {
               />
 
               <Input
-                label="Plan Name"
+                label={effectiveConsole === 'am-distributors' ? 'Order / Product Title' : effectiveConsole === 'nexalus-innovations' ? 'Product / Hardware Name' : 'Plan Name'}
                 value={planName}
                 onChange={(e) => setPlanName(e.target.value)}
-                placeholder="e.g. Airtel Fiber Basic 40 Mbps"
+                placeholder={effectiveConsole === 'am-distributors' ? 'e.g. Wholesale Order (3 SKUs)' : 'e.g. Airtel Fiber Basic 40 Mbps'}
                 required
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <Input
-                label="Speed"
+                label={effectiveConsole === 'am-distributors' ? 'Total Units / Qty' : effectiveConsole === 'nexalus-innovations' ? 'Quantity / Spec' : 'Speed'}
                 value={speed}
                 onChange={(e) => setSpeed(e.target.value)}
-                placeholder="40 Mbps / 100 Mbps"
+                placeholder={effectiveConsole === 'am-distributors' ? 'e.g. 4 Units' : '40 Mbps / 100 Mbps'}
                 required
               />
 
               <Input
-                label="Price (₹)"
+                label="Total Price (₹)"
                 type="number"
                 value={price}
                 onChange={(e) => setPrice(e.target.value)}
@@ -1081,10 +1171,11 @@ export const AdminOrdersPage: React.FC = () => {
               />
 
               <Select
-                label="Billing Period"
+                label={effectiveConsole === 'am-distributors' ? 'Supply Type' : 'Billing Period'}
                 value={billingPeriod}
                 onChange={(e) => setBillingPeriod(e.target.value)}
                 options={[
+                  { value: 'Wholesale Supply', label: 'Wholesale Supply' },
                   { value: 'monthly', label: 'Monthly' },
                   { value: 'quarterly', label: 'Quarterly' },
                   { value: 'half-yearly', label: 'Half-Yearly' },
@@ -1092,17 +1183,48 @@ export const AdminOrdersPage: React.FC = () => {
                 ]}
               />
             </div>
+
+            {/* Itemized Order Products Breakdown */}
+            {selectedOrder?.items && selectedOrder.items.length > 0 && (
+              <div className="pt-2">
+                <div className="text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-2">
+                  Ordered Items Breakdown ({selectedOrder.items.length} {selectedOrder.items.length === 1 ? 'SKU' : 'SKUs'})
+                </div>
+                <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-slate-100/80 text-slate-600 font-bold uppercase text-[10px]">
+                      <tr>
+                        <th className="px-3 py-2">Product / Item</th>
+                        <th className="px-3 py-2 text-center">Qty</th>
+                        <th className="px-3 py-2 text-right">Unit Price</th>
+                        <th className="px-3 py-2 text-right">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {selectedOrder.items.map((item, idx) => (
+                        <tr key={idx} className="hover:bg-slate-50/70">
+                          <td className="px-3 py-2 font-semibold text-slate-800">{item.planName}</td>
+                          <td className="px-3 py-2 text-center font-bold text-slate-700">{item.quantity}</td>
+                          <td className="px-3 py-2 text-right text-slate-600">₹{Number(item.unitPrice || 0).toLocaleString('en-IN')}</td>
+                          <td className="px-3 py-2 text-right font-bold text-slate-900">₹{Number(item.totalPrice || 0).toLocaleString('en-IN')}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Fulfillment Details */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Select
               label="Payment Method"
               value={paymentMethod}
               onChange={(e) => setPaymentMethod(e.target.value as any)}
               options={[
-                { value: 'pay_on_installation', label: 'Pay On Installation' },
-                { value: 'online_upi', label: 'Online UPI' },
+                { value: 'pay_on_installation', label: effectiveConsole === 'am-distributors' ? 'Pay On Delivery (Offline)' : 'Pay On Installation' },
+                { value: 'online_upi', label: 'Online UPI / Transfer' },
                 { value: 'corporate_invoice', label: 'Corporate Invoice' }
               ]}
             />
@@ -1112,6 +1234,9 @@ export const AdminOrdersPage: React.FC = () => {
               value={preferredSlot}
               onChange={(e) => setPreferredSlot(e.target.value)}
               options={[
+                { value: 'Morning (6-10 AM)', label: 'Morning (6-10 AM)' },
+                { value: 'Afternoon (12-4 PM)', label: 'Afternoon (12-4 PM)' },
+                { value: 'Evening (4-8 PM)', label: 'Evening (4-8 PM)' },
                 { value: 'Immediate / Next Working Day', label: 'Immediate / Next Working Day' },
                 { value: 'Morning (09:00 AM - 01:00 PM)', label: 'Morning (09:00 AM - 01:00 PM)' },
                 { value: 'Afternoon (02:00 PM - 06:00 PM)', label: 'Afternoon (02:00 PM - 06:00 PM)' },
@@ -1168,6 +1293,16 @@ export const AdminOrdersPage: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Select
+              label="Assign Sales Person"
+              value={assignedSalesPersonId}
+              onChange={(e) => setAssignedSalesPersonId(e.target.value)}
+              options={[
+                { value: '', label: 'Select Sales Person (Optional)' },
+                ...amSalesPersons.map(sp => ({ value: sp.id, label: `${sp.name}${sp.phone ? ` (${sp.phone})` : ''}` }))
+              ]}
+            />
+
             <Input
               label="Assigned Optical Engineer / Technician"
               value={assignedEngineer}

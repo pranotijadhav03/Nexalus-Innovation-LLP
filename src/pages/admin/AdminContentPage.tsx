@@ -3,6 +3,8 @@ import { useOutletContext } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { getBanners, updateBanner, getCachedBanners, uploadImageFile } from '../../firebase/services';
+import { db } from '../../firebase/config';
+import { collection, getDocs, addDoc, deleteDoc, doc } from 'firebase/firestore';
 import {
   initialBanners,
   DEFAULT_AM_SLIDES,
@@ -62,7 +64,7 @@ import {
 } from 'lucide-react';
 
 type ContentScope = 'corporate' | 'nexalus-innovations' | 'am-distributors';
-type ContentTab = 'hero' | 'navbar' | 'brands' | 'where-services' | 'verticals' | 'footer' | 'contact' | 'sections';
+type ContentTab = 'hero' | 'navbar' | 'brands' | 'where-services' | 'verticals' | 'am-brands-testimonials' | 'footer' | 'contact' | 'sections';
 
 const APPROVED_ROUTES = [
   { label: 'Parent: Home (/)', path: '/' },
@@ -138,6 +140,48 @@ export const AdminContentPage: React.FC = () => {
   const [editingSection, setEditingSection] = useState<CustomSection | null>(null);
   const [isSectionModalOpen, setIsSectionModalOpen] = useState(false);
   const [isUploadingSectionImage, setIsUploadingSectionImage] = useState(false);
+
+  // A.M. Distributors Brands Distributed & Testimonials State
+  const [amBrands, setAmBrands] = useState<Array<{ id: string; name: string; logoUrl?: string; createdAt: string }>>([]);
+  const [brandNameInput, setBrandNameInput] = useState('');
+  const [brandLogoInput, setBrandLogoInput] = useState('');
+  const [savingBrand, setSavingBrand] = useState(false);
+
+  const [amTestimonials, setAmTestimonials] = useState<Array<{ id: string; quote: string; author: string; city: string; role: string }>>([]);
+  const [testQuote, setTestQuote] = useState('');
+  const [testAuthor, setTestAuthor] = useState('');
+  const [testCity, setTestCity] = useState('');
+  const [testRole, setTestRole] = useState('Retail Partner');
+  const [savingTestimonial, setSavingTestimonial] = useState(false);
+
+  useEffect(() => {
+    if (activeScope !== 'am-distributors') return;
+    try {
+      const cachedB = localStorage.getItem('nexalus_am_brands');
+      if (cachedB) setAmBrands(JSON.parse(cachedB));
+      const cachedT = localStorage.getItem('nexalus_am_testimonials');
+      if (cachedT) setAmTestimonials(JSON.parse(cachedT));
+    } catch {}
+    if (!db) return;
+    getDocs(collection(db, 'am_brands'))
+      .then(snap => {
+        const list = snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }));
+        if (list.length > 0) {
+          setAmBrands(list);
+          try { localStorage.setItem('nexalus_am_brands', JSON.stringify(list)); } catch {}
+        }
+      })
+      .catch(() => {});
+    getDocs(collection(db, 'am_testimonials'))
+      .then(snap => {
+        const list = snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }));
+        if (list.length > 0) {
+          setAmTestimonials(list);
+          try { localStorage.setItem('nexalus_am_testimonials', JSON.stringify(list)); } catch {}
+        }
+      })
+      .catch(() => {});
+  }, [activeScope]);
 
   // 15 Sections Admin Manageable State
   // P1, N1, A1 Navbar Settings
@@ -731,16 +775,28 @@ export const AdminContentPage: React.FC = () => {
         )}
 
         {activeScope === 'am-distributors' && (
-          <button
-            type="button"
-            onClick={() => setActiveTab('verticals')}
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-              activeTab === 'verticals' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
-          >
-            <Truck className="w-3.5 h-3.5" />
-            <span>Distribution Verticals (A5)</span>
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={() => setActiveTab('verticals')}
+              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                activeTab === 'verticals' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
+            >
+              <Truck className="w-3.5 h-3.5" />
+              <span>Distribution Verticals (A5)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('am-brands-testimonials')}
+              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                activeTab === 'am-brands-testimonials' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Brands &amp; Testimonials</span>
+            </button>
+          </>
         )}
 
         {activeScope !== 'corporate' && (
@@ -1726,6 +1782,233 @@ export const AdminContentPage: React.FC = () => {
                     </div>
                   </div>
                 ))}
+              </div>
+            </div>
+          )}
+
+          {/* TAB: AM DISTRIBUTORS BRANDS & TESTIMONIALS */}
+          {activeTab === 'am-brands-testimonials' && activeScope === 'am-distributors' && (
+            <div className="space-y-8 animate-in fade-in duration-150">
+              {/* 1. Brands Distributed */}
+              <div className="space-y-4">
+                <div>
+                  <h3 className="text-base font-black text-slate-900">Brands Distributed (Landing Page Strip)</h3>
+                  <p className="text-xs text-slate-500">Add partner/manufacturer brand names and logos shown in the Brands Distributed slider.</p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                  <div className="sm:col-span-4">
+                    <Input
+                      label="Brand Name *"
+                      placeholder="e.g. Amul / Crazy Icecream"
+                      value={brandNameInput}
+                      onChange={e => setBrandNameInput(e.target.value)}
+                    />
+                  </div>
+                  <div className="sm:col-span-5">
+                    <Input
+                      label="Brand Logo URL (or Upload)"
+                      placeholder="https://... or upload file"
+                      value={brandLogoInput}
+                      onChange={e => setBrandLogoInput(e.target.value)}
+                    />
+                  </div>
+                  <div className="sm:col-span-3 flex items-center gap-2">
+                    <label className="cursor-pointer px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700">
+                      Upload Logo
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={e => {
+                          const f = e.target.files?.[0];
+                          if (!f) return;
+                          const reader = new FileReader();
+                          reader.onload = () => {
+                            if (typeof reader.result === 'string') setBrandLogoInput(reader.result);
+                          };
+                          reader.readAsDataURL(f);
+                        }}
+                      />
+                    </label>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={savingBrand}
+                      onClick={async () => {
+                        if (!brandNameInput.trim()) return;
+                        setSavingBrand(true);
+                        try {
+                          const payload = {
+                            name: brandNameInput.trim(),
+                            logoUrl: brandLogoInput.trim(),
+                            createdAt: new Date().toISOString()
+                          };
+                          let newId = `brand-${Date.now()}`;
+                          if (db) {
+                            try {
+                              const ref = await addDoc(collection(db, 'am_brands'), payload);
+                              newId = ref.id;
+                            } catch {}
+                          }
+                          setAmBrands(prev => {
+                            const next = [{ id: newId, ...payload }, ...prev];
+                            try { localStorage.setItem('nexalus_am_brands', JSON.stringify(next)); } catch {}
+                            return next;
+                          });
+                          window.dispatchEvent(new CustomEvent('nexalus_data_update', { detail: { key: 'am_brands' } }));
+                          setBrandNameInput('');
+                          setBrandLogoInput('');
+                          success('Brand Added', `${payload.name} added to Brands Distributed.`);
+                        } catch (err: any) {
+                          error('Error', err.message || 'Could not add brand.');
+                        } finally {
+                          setSavingBrand(false);
+                        }
+                      }}
+                    >
+                      {savingBrand ? 'Saving...' : 'Add Brand'}
+                    </Button>
+                  </div>
+                </div>
+                {amBrands.length > 0 && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+                    {amBrands.map(b => (
+                      <div key={b.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {b.logoUrl && <img src={b.logoUrl} alt={b.name} className="w-8 h-8 rounded object-contain bg-white p-0.5 border border-slate-100 shrink-0" />}
+                          <span className="text-xs font-bold text-slate-900 truncate">{b.name}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (db) {
+                              try { await deleteDoc(doc(db, 'am_brands', b.id)); } catch {}
+                            }
+                            setAmBrands(prev => {
+                              const next = prev.filter(item => item.id !== b.id);
+                              try { localStorage.setItem('nexalus_am_brands', JSON.stringify(next)); } catch {}
+                              return next;
+                            });
+                            window.dispatchEvent(new CustomEvent('nexalus_data_update', { detail: { key: 'am_brands' } }));
+                            success('Removed', `${b.name} removed.`);
+                          }}
+                          className="p-1 text-rose-500 hover:text-rose-700 cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* 2. Partner Testimonials */}
+              <div className="pt-6 border-t border-slate-200 space-y-4">
+                <div>
+                  <h3 className="text-base font-black text-slate-900">Partner Testimonials (Trusted by Slider)</h3>
+                  <p className="text-xs text-slate-500">Add or remove store/HoReCa testimonials shown in the Trusted by slider on the A.M. Distributors landing page.</p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <Input
+                    label="Partner / Store Name *"
+                    placeholder="e.g. Patel Supermart"
+                    value={testAuthor}
+                    onChange={e => setTestAuthor(e.target.value)}
+                  />
+                  <Input
+                    label="City *"
+                    placeholder="e.g. Sangli / Chiplun"
+                    value={testCity}
+                    onChange={e => setTestCity(e.target.value)}
+                  />
+                  <Input
+                    label="Role"
+                    placeholder="e.g. Retail Partner / HoReCa Client"
+                    value={testRole}
+                    onChange={e => setTestRole(e.target.value)}
+                  />
+                </div>
+                <div className="flex flex-col sm:flex-row gap-3 items-end">
+                  <div className="flex-1 w-full">
+                    <TextArea
+                      label="Testimonial Quote *"
+                      placeholder="e.g. Morning route delivery arrives sharp before 9 AM..."
+                      rows={2}
+                      value={testQuote}
+                      onChange={e => setTestQuote(e.target.value)}
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={savingTestimonial}
+                    onClick={async () => {
+                      if (!testAuthor.trim() || !testQuote.trim()) return;
+                      setSavingTestimonial(true);
+                      try {
+                        const payload = {
+                          author: testAuthor.trim(),
+                          city: testCity.trim() || 'Maharashtra',
+                          role: testRole.trim() || 'Retail Partner',
+                          quote: testQuote.trim()
+                        };
+                        let newId = `test-${Date.now()}`;
+                        if (db) {
+                          try {
+                            const ref = await addDoc(collection(db, 'am_testimonials'), payload);
+                            newId = ref.id;
+                          } catch {}
+                        }
+                        setAmTestimonials(prev => {
+                          const next = [{ id: newId, ...payload }, ...prev];
+                          try { localStorage.setItem('nexalus_am_testimonials', JSON.stringify(next)); } catch {}
+                          return next;
+                        });
+                        window.dispatchEvent(new CustomEvent('nexalus_data_update', { detail: { key: 'am_testimonials' } }));
+                        setTestAuthor('');
+                        setTestCity('');
+                        setTestQuote('');
+                        success('Testimonial Added', 'Added to Trusted by slider.');
+                      } catch (err: any) {
+                        error('Error', err.message || 'Could not add testimonial.');
+                      } finally {
+                        setSavingTestimonial(false);
+                      }
+                    }}
+                  >
+                    {savingTestimonial ? 'Saving...' : '+ Add Testimonial'}
+                  </Button>
+                </div>
+                {amTestimonials.length > 0 && (
+                  <div className="space-y-2 pt-2">
+                    {amTestimonials.map(t => (
+                      <div key={t.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50 flex items-start justify-between gap-3 text-xs">
+                        <div>
+                          <div className="font-bold text-slate-900">{t.author} <span className="text-slate-500 font-normal">({t.role} • {t.city})</span></div>
+                          <div className="text-slate-600 italic mt-0.5">“{t.quote}”</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (db) {
+                              try { await deleteDoc(doc(db, 'am_testimonials', t.id)); } catch {}
+                            }
+                            setAmTestimonials(prev => {
+                              const next = prev.filter(item => item.id !== t.id);
+                              try { localStorage.setItem('nexalus_am_testimonials', JSON.stringify(next)); } catch {}
+                              return next;
+                            });
+                            window.dispatchEvent(new CustomEvent('nexalus_data_update', { detail: { key: 'am_testimonials' } }));
+                            success('Removed', 'Testimonial removed.');
+                          }}
+                          className="p-1 text-rose-500 hover:text-rose-700 cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           )}

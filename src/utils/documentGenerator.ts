@@ -244,7 +244,11 @@ export function generateBookingSlipHtml(order: PlanOrder, customSettings?: Recei
             ${settings.showInstallationPremises !== false ? `
             <td style="vertical-align:top; width:50%; padding-left:12px; padding-bottom:10px;">
               <div style="font-size:9.5px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#0f172a; border-bottom:1.5px solid #0f172a; padding-bottom:2px; margin-bottom:5px; display:inline-block;">
-                Service &amp; Installation Premises:
+                ${order.brandId === 'am-distributors' || order.companyId === 'am-distributors'
+                  ? 'Delivery Premises:'
+                  : order.brandId === 'nexalus-innovations' || order.companyId === 'nexalus-innovations'
+                  ? 'Deployment / Site Premises:'
+                  : 'Service &amp; Installation Premises:'}
               </div>
               <div style="font-size:11px; font-weight:600; color:#0f172a; line-height:1.35;">${order.address}</div>
               <div style="font-size:10.5px; font-weight:700; color:#0f172a; margin-top:2px;">${order.city} - ${order.pincode}</div>
@@ -257,10 +261,34 @@ export function generateBookingSlipHtml(order: PlanOrder, customSettings?: Recei
           <thead>
             <tr style="background-color:#152238; color:#ffffff;">
               <th style="padding:6px 10px; font-size:9.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; text-align:center; width:32px;">No.</th>
-              <th style="padding:6px 10px; font-size:9.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; text-align:left;">Description / Broadband Subscription</th>
-              <th style="padding:6px 10px; font-size:9.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; text-align:left;">Provider</th>
-              <th style="padding:6px 10px; font-size:9.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; text-align:center;">Speed</th>
-              <th style="padding:6px 10px; font-size:9.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; text-align:center;">Billing Cycle</th>
+              <th style="padding:6px 10px; font-size:9.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; text-align:left;">
+                ${order.brandId === 'am-distributors' || order.companyId === 'am-distributors'
+                  ? 'Product / Item Description'
+                  : order.brandId === 'nexalus-innovations' || order.companyId === 'nexalus-innovations'
+                  ? 'Hardware / Service Description'
+                  : 'Description / Broadband Subscription'}
+              </th>
+              <th style="padding:6px 10px; font-size:9.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; text-align:left;">
+                ${order.brandId === 'am-distributors' || order.companyId === 'am-distributors'
+                  ? 'Supplier / Depot'
+                  : order.brandId === 'nexalus-innovations' || order.companyId === 'nexalus-innovations'
+                  ? 'Division'
+                  : 'Provider'}
+              </th>
+              <th style="padding:6px 10px; font-size:9.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; text-align:center;">
+                ${order.brandId === 'am-distributors' || order.companyId === 'am-distributors'
+                  ? 'Quantity / Pack'
+                  : order.brandId === 'nexalus-innovations' || order.companyId === 'nexalus-innovations'
+                  ? 'Qty / Spec'
+                  : 'Speed'}
+              </th>
+              <th style="padding:6px 10px; font-size:9.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; text-align:center;">
+                ${order.brandId === 'am-distributors' || order.companyId === 'am-distributors'
+                  ? 'Supply Type'
+                  : order.brandId === 'nexalus-innovations' || order.companyId === 'nexalus-innovations'
+                  ? 'Order Type'
+                  : 'Billing Cycle'}
+              </th>
               <th style="padding:6px 10px; font-size:9.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; text-align:right;">Amount (INR)</th>
             </tr>
           </thead>
@@ -521,7 +549,11 @@ export function generatePaidReceiptHtml(order: PlanOrder, customSettings?: Recei
             ${settings.showInstallationPremises !== false ? `
             <td style="vertical-align:top; width:50%; padding-left:12px; padding-bottom:10px;">
               <div style="font-size:9.5px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#0f172a; border-bottom:1.5px solid #0f172a; padding-bottom:2px; margin-bottom:5px; display:inline-block;">
-                Service &amp; Installation Premises:
+                ${order.brandId === 'am-distributors' || order.companyId === 'am-distributors'
+                  ? 'Delivery Premises:'
+                  : order.brandId === 'nexalus-innovations' || order.companyId === 'nexalus-innovations'
+                  ? 'Deployment / Site Premises:'
+                  : 'Service &amp; Installation Premises:'}
               </div>
               <div style="font-size:11px; font-weight:600; color:#0f172a; line-height:1.35;">${order.address}</div>
               <div style="font-size:10.5px; font-weight:700; color:#0f172a; margin-top:2px;">${order.city} - ${order.pincode}</div>
@@ -534,10 +566,34 @@ export function generatePaidReceiptHtml(order: PlanOrder, customSettings?: Recei
           <thead>
             <tr style="background-color:#152238; color:#ffffff;">
               <th style="padding:6px 10px; font-size:9.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; text-align:center; width:32px;">No.</th>
-              <th style="padding:6px 10px; font-size:9.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; text-align:left;">Description / Broadband Subscription</th>
-              <th style="padding:6px 10px; font-size:9.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; text-align:left;">Provider</th>
-              <th style="padding:6px 10px; font-size:9.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; text-align:center;">Speed</th>
-              <th style="padding:6px 10px; font-size:9.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; text-align:center;">Billing Cycle</th>
+              <th style="padding:6px 10px; font-size:9.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; text-align:left;">
+                ${order.brandId === 'am-distributors' || order.companyId === 'am-distributors'
+                  ? 'Product / Item Description'
+                  : order.brandId === 'nexalus-innovations' || order.companyId === 'nexalus-innovations'
+                  ? 'Hardware / Service Description'
+                  : 'Description / Broadband Subscription'}
+              </th>
+              <th style="padding:6px 10px; font-size:9.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; text-align:left;">
+                ${order.brandId === 'am-distributors' || order.companyId === 'am-distributors'
+                  ? 'Supplier / Depot'
+                  : order.brandId === 'nexalus-innovations' || order.companyId === 'nexalus-innovations'
+                  ? 'Division'
+                  : 'Provider'}
+              </th>
+              <th style="padding:6px 10px; font-size:9.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; text-align:center;">
+                ${order.brandId === 'am-distributors' || order.companyId === 'am-distributors'
+                  ? 'Quantity / Pack'
+                  : order.brandId === 'nexalus-innovations' || order.companyId === 'nexalus-innovations'
+                  ? 'Qty / Spec'
+                  : 'Speed'}
+              </th>
+              <th style="padding:6px 10px; font-size:9.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; text-align:center;">
+                ${order.brandId === 'am-distributors' || order.companyId === 'am-distributors'
+                  ? 'Supply Type'
+                  : order.brandId === 'nexalus-innovations' || order.companyId === 'nexalus-innovations'
+                  ? 'Order Type'
+                  : 'Billing Cycle'}
+              </th>
               <th style="padding:6px 10px; font-size:9.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; text-align:right;">Amount (INR)</th>
             </tr>
           </thead>
@@ -567,13 +623,14 @@ export function generatePaidReceiptHtml(order: PlanOrder, customSettings?: Recei
               <td style="padding:7px 10px; font-size:10.5px; text-transform:capitalize; color:#334155; text-align:center;">${(order.billingPeriod || 'delivery').replace(/_/g, ' ')}</td>
               <td style="padding:7px 10px; font-size:11.5px; font-weight:800; color:#0f172a; text-align:right;">${paidFormatted}</td>
             </tr>`}
+            ${(order.brandId !== 'am-distributors' && order.companyId !== 'am-distributors' && order.brandId !== 'nexalus-innovations' && order.companyId !== 'nexalus-innovations') ? `
             <tr style="background:#f8fafc; border-bottom:1px solid #e2e8f0;">
               <td style="padding:6px 10px; font-size:10px; text-align:center; color:#64748b; font-weight:600;">2</td>
               <td style="padding:6px 10px; font-size:10px; color:#475569;" colSpan="4">
                 Optical Drop Installation, Terminal Modem Configuration &amp; Signal Commissioning
               </td>
               <td style="padding:6px 10px; font-size:10.5px; font-weight:700; color:#16a34a; text-align:right;">Included (₹0.00)</td>
-            </tr>
+            </tr>` : ''}
           </tbody>
         </table>
 
@@ -587,10 +644,11 @@ export function generatePaidReceiptHtml(order: PlanOrder, customSettings?: Recei
                   <td style="padding:2px 0; font-size:10.5px; color:#475569;">Subtotal:</td>
                   <td style="padding:2px 0; font-size:10.5px; font-weight:700; color:#0f172a; text-align:right;">${paidFormatted}</td>
                 </tr>
+                ${(order.brandId !== 'am-distributors' && order.companyId !== 'am-distributors' && order.brandId !== 'nexalus-innovations' && order.companyId !== 'nexalus-innovations') ? `
                 <tr>
                   <td style="padding:2px 0; font-size:10.5px; color:#475569;">Installation / Setup:</td>
                   <td style="padding:2px 0; font-size:10.5px; font-weight:700; color:#16a34a; text-align:right;">Standard Included</td>
-                </tr>
+                </tr>` : ''}
                 ${settings.showGstRow !== false ? `
                 <tr>
                   <td style="padding:2px 0; font-size:10.5px; color:#475569;">Taxes (GST ${settings.gstRate ?? 18}%):</td>

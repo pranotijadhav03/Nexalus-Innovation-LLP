@@ -26,9 +26,11 @@ import {
   getCachedCategories,
   getCachedProducts,
   subscribeToCategories,
-  subscribeToProducts
+  subscribeToProducts,
+  getCachedBanners,
+  subscribeToBanners
 } from '../../firebase/services';
-import { ProductCategory, Product } from '../../types';
+import { ProductCategory, Product, SiteBanner } from '../../types';
 import { initialCategories, initialProducts } from '../../data/initialData';
 import { NEXALUS_LOGO_BASE64 } from '../../utils/companyLogoBase64';
 
@@ -80,6 +82,11 @@ export const Navbar: React.FC = () => {
     return list.length > 0 ? list : initialProducts.filter(p => p.id.includes('nexalus-llp'));
   });
 
+  const [corporateBanner, setCorporateBanner] = useState<SiteBanner | undefined>(() => {
+    const list = getCachedBanners('nexalus');
+    return list.find(b => b.id === 'ban-parent' || b.brandId === 'nexalus');
+  });
+
   useEffect(() => {
     const unsubCats = subscribeToCategories((cats) => {
       if (cats && cats.length > 0) {
@@ -93,9 +100,26 @@ export const Navbar: React.FC = () => {
       }
     }, 'nexalus-llp');
 
+    const unsubBanners = subscribeToBanners((banners) => {
+      const b = banners.find(x => x.id === 'ban-parent' || x.brandId === 'nexalus');
+      if (b) setCorporateBanner(b);
+    }, 'nexalus');
+
+    const handleBannerSync = (e: any) => {
+      const key = e.detail?.key;
+      if (!key || key.includes('banners')) {
+        const list = getCachedBanners('nexalus');
+        const found = list.find(b => b.id === 'ban-parent' || b.brandId === 'nexalus');
+        if (found) setCorporateBanner(found);
+      }
+    };
+    window.addEventListener('nexalus_data_update', handleBannerSync);
+
     return () => {
       unsubCats();
       unsubProds();
+      unsubBanners();
+      window.removeEventListener('nexalus_data_update', handleBannerSync);
     };
   }, []);
 
@@ -218,8 +242,8 @@ export const Navbar: React.FC = () => {
             <Link to="/" className="flex items-center gap-2.5 sm:gap-3 group shrink-0">
               <div className="relative shrink-0">
                 <img
-                  src="/images/parent-company-logo.jpg"
-                  alt="Nexalus Innovations LLP"
+                  src={corporateBanner?.navbarSettings?.logoUrl || '/images/parent-company-logo.jpg'}
+                  alt={corporateBanner?.navbarSettings?.brandName || 'Nexalus Innovations LLP'}
                   onError={(e) => {
                     (e.currentTarget as HTMLImageElement).src = NEXALUS_LOGO_BASE64;
                   }}
@@ -229,11 +253,11 @@ export const Navbar: React.FC = () => {
               <div className="flex flex-col justify-center">
                 <div className="flex items-center leading-snug">
                   <span className="font-black text-sm sm:text-base xl:text-lg tracking-tight text-slate-900 group-hover:text-blue-700 transition-colors whitespace-nowrap">
-                    NEXALUS INNOVATIONS LLP
+                    {corporateBanner?.navbarSettings?.brandName || 'NEXALUS INNOVATIONS LLP'}
                   </span>
                 </div>
                 <span className="hidden xl:block text-[10px] font-semibold text-slate-500 tracking-wider uppercase mt-0.5">
-                  Enterprise Technology &bull; Infrastructure
+                  {corporateBanner?.navbarSettings?.tagline || 'Enterprise Technology • Infrastructure'}
                 </span>
               </div>
             </Link>

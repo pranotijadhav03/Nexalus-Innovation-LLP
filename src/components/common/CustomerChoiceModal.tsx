@@ -36,6 +36,7 @@ import { triggerSystemPushNotification, getEmailProviderUrl, getEmailProviderNam
 
 import { CompanyScopeId, CustomerDeliveryAddress } from '../../types';
 import { getCompanyFriendlyName, isCustomerLinkedToCompany } from '../../firebase/services';
+import { toCamelTitleCase } from '../../utils/textFormat';
 
 export type CustomerModalView = 'choice' | 'register' | 'login' | 'forgot_password' | 'sso_link';
 
@@ -1069,7 +1070,7 @@ export const CustomerChoiceModal: React.FC<CustomerChoiceModalProps> = ({
                         required
                         placeholder="Shop / Business Name *"
                         value={regBusinessName}
-                        onChange={(e) => setRegBusinessName(e.target.value)}
+                        onChange={(e) => setRegBusinessName(toCamelTitleCase(e.target.value))}
                         className="w-full px-3 py-2 rounded-lg border border-emerald-200 bg-white text-xs"
                       />
                       <input
@@ -1098,7 +1099,7 @@ export const CustomerChoiceModal: React.FC<CustomerChoiceModalProps> = ({
                       autoComplete="given-name"
                       placeholder="e.g. Aditya"
                       value={regFirstName}
-                      onChange={e => setRegFirstName(e.target.value)}
+                      onChange={e => setRegFirstName(toCamelTitleCase(e.target.value))}
                       required
                       className="w-full pl-9 pr-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b2545] focus:bg-white transition-colors"
                     />
@@ -1117,7 +1118,7 @@ export const CustomerChoiceModal: React.FC<CustomerChoiceModalProps> = ({
                       autoComplete="family-name"
                       placeholder="e.g. Patil"
                       value={regLastName}
-                      onChange={e => setRegLastName(e.target.value)}
+                      onChange={e => setRegLastName(toCamelTitleCase(e.target.value))}
                       required
                       className="w-full pl-9 pr-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b2545] focus:bg-white transition-colors"
                     />
@@ -1200,7 +1201,7 @@ export const CustomerChoiceModal: React.FC<CustomerChoiceModalProps> = ({
                     autoComplete="street-address"
                     placeholder="e.g. Flat 302, Sai Residency, Shivaji Nagar"
                     value={regAddress}
-                    onChange={e => setRegAddress(e.target.value)}
+                    onChange={e => setRegAddress(toCamelTitleCase(e.target.value))}
                     required
                     className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b2545] focus:bg-white transition-colors"
                   />
@@ -1217,7 +1218,7 @@ export const CustomerChoiceModal: React.FC<CustomerChoiceModalProps> = ({
                       autoComplete="address-level2"
                       placeholder="e.g. Chiplun, Sangli, Pune"
                       value={regCity}
-                      onChange={e => setRegCity(e.target.value)}
+                      onChange={e => setRegCity(toCamelTitleCase(e.target.value))}
                       required
                       className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b2545] focus:bg-white transition-colors"
                     />
@@ -1266,7 +1267,7 @@ export const CustomerChoiceModal: React.FC<CustomerChoiceModalProps> = ({
                     autoComplete="off"
                     placeholder="e.g. Near Old Bus Stand, Opposite SBI"
                     value={regAdditionalInfo}
-                    onChange={e => setRegAdditionalInfo(e.target.value)}
+                    onChange={e => setRegAdditionalInfo(toCamelTitleCase(e.target.value))}
                     className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b2545] focus:bg-white transition-colors"
                   />
                 </div>
@@ -1502,7 +1503,7 @@ export const CustomerChoiceModal: React.FC<CustomerChoiceModalProps> = ({
                 {/* Footer Navigation Link */}
                 <div className="pt-2 text-center space-y-1.5">
                   <p className="text-xs text-slate-600 font-medium">
-                    New to Nexalus?{' '}
+                    {effectiveScope === 'am-distributors' ? 'New to A.M. Distributors?' : 'New to Nexalus?'}{' '}
                     <button
                       type="button"
                       onClick={() => {

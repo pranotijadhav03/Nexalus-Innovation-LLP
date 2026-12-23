@@ -198,7 +198,15 @@ service cloud.firestore {
       allow read: if true;
       allow write: if isAdmin();
     }
+    match /am_testimonials/{testimonialId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
     match /custom_form_fields/{formKey} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /am_storage_locations/{cityId} {
       allow read: if true;
       allow write: if isAdmin();
     }

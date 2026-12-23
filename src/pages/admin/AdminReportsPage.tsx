@@ -167,7 +167,53 @@ export const AdminReportsPage: React.FC = () => {
   const netProfit = periodSales - periodPurchases;
   const profitMargin = periodSales > 0 ? Math.round((netProfit / periodSales) * 100) : 0;
 
-  // 1. Day-wise aggregation
+  // 1. Collection Register (Exact Tracker PDF columns)
+  const collectionRegisterRows = useMemo(() => {
+    const todayMs = new Date(todayStr).getTime();
+    return [...filteredOrders]
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+      .map((o, idx) => {
+        const dateStr = (o.createdAt || '').slice(0, 10) || todayStr;
+        const invAmt = Number(o.price) || 0;
+        const collectedAmt = o.paymentStatus === 'paid' ? invAmt : 0;
+        const balanceDue = Math.max(0, invAmt - collectedAmt);
+        const dueDate = dateStr;
+        const daysOverdue =
+          balanceDue > 0 && dateStr
+            ? Math.max(0, Math.floor((todayMs - new Date(dateStr).getTime()) / (1000 * 60 * 60 * 24)))
+            : 0;
+        const payMode =
+          o.paymentMethod === 'online_upi'
+            ? 'UPI'
+            : o.paymentMethod === 'corporate_invoice'
+            ? 'NEFT / Invoice'
+            : 'Cash';
+        const statusLabel =
+          o.paymentStatus === 'paid'
+            ? 'Paid'
+            : daysOverdue > 0
+            ? 'Overdue'
+            : 'Pending';
+
+        return {
+          srNo: idx + 1,
+          date: dateStr,
+          invoiceNo: o.id,
+          outletName: o.customerName || 'Walk-in',
+          beatRoute: (o.assignedRouteName || o.city || 'Unspecified').trim(),
+          salesperson: (o.assignedSalesPersonName || o.assignedEngineer || 'Unassigned').trim(),
+          invoiceAmount: invAmt,
+          collectedAmount: collectedAmt,
+          balanceDue,
+          paymentMode: payMode,
+          dueDate,
+          daysOverdue,
+          status: statusLabel
+        };
+      });
+  }, [filteredOrders, todayStr]);
+
+  // 1b. Day-wise aggregation
   const dayWiseRows = useMemo(() => {
     const map = new Map<string, { date: string; count: number; sales: number; paid: number }>();
     filteredOrders.forEach(o => {
@@ -207,41 +253,168 @@ export const AdminReportsPage: React.FC = () => {
     return Array.from(map.values()).sort((a, b) => b.revenue - a.revenue);
   }, [filteredOrders]);
 
-  // 3. Route / City-wise aggregation
+  // 3. Beat / Route-wise Collection & Recovery Summary
   const routeWiseRows = useMemo(() => {
-    const map = new Map<string, { route: string; ordersCount: number; revenue: number }>();
+    const map = new Map<
+      string,
+      { route: string; ordersCount: number; invoiced: number; collected: number; pending: number; salesperson: string }
+    >();
     filteredOrders.forEach(o => {
-      const route = (o.city || 'Unspecified').trim();
-      const cur = map.get(route) || { route, ordersCount: 0, revenue: 0 };
+      const route = (o.assignedRouteName || o.city || 'Unspecified').trim();
+      const cur = map.get(route) || {
+        route,
+        ordersCount: 0,
+        invoiced: 0,
+        collected: 0,
+        pending: 0,
+        salesperson: ''
+      };
+      const inv = Number(o.price) || 0;
+      const col = o.paymentStatus === 'paid' ? inv : 0;
       cur.ordersCount += 1;
-      cur.revenue += Number(o.price) || 0;
+      cur.invoiced += inv;
+      cur.collected += col;
+      cur.pending += Math.max(0, inv - col);
+      const sp = (o.assignedSalesPersonName || o.assignedEngineer || '').trim();
+      if (sp && !cur.salesperson) cur.salesperson = sp;
       map.set(route, cur);
     });
-    return Array.from(map.values()).sort((a, b) => b.revenue - a.revenue);
+    return Array.from(map.values())
+      .map(r => ({
+        ...r,
+        recoveryPct: r.invoiced > 0 ? Math.round((r.collected / r.invoiced) * 1000) / 10 : 0
+      }))
+      .sort((a, b) => b.invoiced - a.invoiced);
   }, [filteredOrders]);
 
-  // 4. Sales Executive / Engineer-wise aggregation
+  // 4. Salesperson (SR) Performance Summary
   const executiveWiseRows = useMemo(() => {
-    const map = new Map<string, { executive: string; ordersCount: number; deliveredCount: number; revenue: number }>();
+    const map = new Map<
+      string,
+      { executive: string; beat: string; ordersCount: number; deliveredCount: number; invoiced: number; collected: number; pending: number }
+    >();
     filteredOrders.forEach(o => {
-      const exec = (o.assignedEngineer || 'Unassigned').trim() || 'Unassigned';
-      const cur = map.get(exec) || { executive: exec, ordersCount: 0, deliveredCount: 0, revenue: 0 };
+      const exec = (o.assignedSalesPersonName || o.assignedEngineer || 'Unassigned').trim() || 'Unassigned';
+      const cur = map.get(exec) || {
+        executive: exec,
+        beat: '',
+        ordersCount: 0,
+        deliveredCount: 0,
+        invoiced: 0,
+        collected: 0,
+        pending: 0
+      };
+      const inv = Number(o.price) || 0;
+      const col = o.paymentStatus === 'paid' ? inv : 0;
       cur.ordersCount += 1;
       if (['delivered', 'activated', 'converted'].includes(o.status)) {
         cur.deliveredCount += 1;
       }
-      cur.revenue += Number(o.price) || 0;
+      cur.invoiced += inv;
+      cur.collected += col;
+      cur.pending += Math.max(0, inv - col);
+      const rt = (o.assignedRouteName || o.city || '').trim();
+      if (rt && !cur.beat) cur.beat = rt;
       map.set(exec, cur);
     });
-    return Array.from(map.values()).sort((a, b) => b.revenue - a.revenue);
+    return Array.from(map.values())
+      .map(r => ({
+        ...r,
+        achievementPct: r.invoiced > 0 ? Math.round((r.collected / r.invoiced) * 1000) / 10 : 0
+      }))
+      .sort((a, b) => b.invoiced - a.invoiced);
   }, [filteredOrders]);
+
+  // 5. Payment Mode Breakdown
+  const paymentModeRows = useMemo(() => {
+    const buckets: Record<string, { mode: string; count: number; collected: number }> = {
+      UPI: { mode: 'UPI', count: 0, collected: 0 },
+      Cash: { mode: 'Cash', count: 0, collected: 0 },
+      'NEFT / Invoice': { mode: 'NEFT / Invoice', count: 0, collected: 0 }
+    };
+    collectionRegisterRows.forEach(r => {
+      if (r.collectedAmount > 0) {
+        const key = buckets[r.paymentMode] ? r.paymentMode : 'Cash';
+        buckets[key].count += 1;
+        buckets[key].collected += r.collectedAmount;
+      }
+    });
+    const totalCol = Object.values(buckets).reduce((s, b) => s + b.collected, 0);
+    return Object.values(buckets).map(b => ({
+      ...b,
+      sharePct: totalCol > 0 ? Math.round((b.collected / totalCol) * 1000) / 10 : 0,
+      avgTicket: b.count > 0 ? Math.round(b.collected / b.count) : 0
+    }));
+  }, [collectionRegisterRows]);
 
   const handleExportExcel = () => {
     const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(
+        collectionRegisterRows.map(r => ({
+          'Sr.No': r.srNo,
+          Date: r.date,
+          'Invoice No': r.invoiceNo,
+          'Retailer / Outlet Name': r.outletName,
+          'Beat / Route': r.beatRoute,
+          'Salesperson (SR)': r.salesperson,
+          'Invoice Amount': r.invoiceAmount,
+          'Collected Amount': r.collectedAmount,
+          'Balance Due': r.balanceDue,
+          'Payment Mode': r.paymentMode,
+          'Due Date': r.dueDate,
+          'Days Overdue': r.daysOverdue,
+          Status: r.status
+        }))
+      ),
+      'Collection_Register'
+    );
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(dayWiseRows), 'Day_Wise_Sales');
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(itemWiseRows), 'Item_Wise_Sales');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(routeWiseRows), 'Route_Wise_Sales');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(executiveWiseRows), 'Executive_Wise_Sales');
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(
+        routeWiseRows.map(r => ({
+          'Beat / Route': r.route,
+          'Outlets Visited': r.ordersCount,
+          'Invoiced Amount': r.invoiced,
+          'Collected Amount': r.collected,
+          'Pending Balance': r.pending,
+          'Recovery %': `${r.recoveryPct}%`,
+          'Assigned Salesperson': r.salesperson || 'Unassigned'
+        }))
+      ),
+      'Beat_Route_Summary'
+    );
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(
+        executiveWiseRows.map(r => ({
+          'Salesperson (SR)': r.executive,
+          'Assigned Beat': r.beat || 'All',
+          'Outlets Covered': r.ordersCount,
+          'Total Invoiced': r.invoiced,
+          'Total Collected': r.collected,
+          'Pending Balance': r.pending,
+          'Achievement %': `${r.achievementPct}%`
+        }))
+      ),
+      'Salesperson_Performance'
+    );
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(
+        paymentModeRows.map(p => ({
+          'Payment Mode': p.mode,
+          'Transaction Count': p.count,
+          'Total Collected': p.collected,
+          '% of Total Collections': `${p.sharePct}%`,
+          'Average Ticket Size': p.avgTicket
+        }))
+      ),
+      'Payment_Mode_Breakdown'
+    );
     XLSX.utils.book_append_sheet(
       wb,
       XLSX.utils.json_to_sheet([
@@ -408,29 +581,57 @@ export const AdminReportsPage: React.FC = () => {
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
         {activeTab === 'day_wise' && (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-left text-xs min-w-[980px]">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase text-[10px] font-semibold">
                 <tr>
-                  <th className="py-3.5 px-4">Date</th>
-                  <th className="py-3.5 px-4">Orders</th>
-                  <th className="py-3.5 px-4">Paid Collected</th>
-                  <th className="py-3.5 px-4 text-right">Total Sales</th>
+                  <th className="py-3 px-3">Sr.No</th>
+                  <th className="py-3 px-3">Date</th>
+                  <th className="py-3 px-3">Invoice No</th>
+                  <th className="py-3 px-3">Retailer / Outlet Name</th>
+                  <th className="py-3 px-3">Beat / Route</th>
+                  <th className="py-3 px-3">Salesperson (SR)</th>
+                  <th className="py-3 px-3 text-right">Invoice Amount</th>
+                  <th className="py-3 px-3 text-right">Collected Amount</th>
+                  <th className="py-3 px-3 text-right">Balance Due</th>
+                  <th className="py-3 px-3">Payment Mode</th>
+                  <th className="py-3 px-3">Due Date</th>
+                  <th className="py-3 px-3 text-center">Days Overdue</th>
+                  <th className="py-3 px-3 text-center">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {dayWiseRows.length === 0 ? (
+                {collectionRegisterRows.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="p-8 text-center text-slate-500">
+                    <td colSpan={13} className="p-8 text-center text-slate-500">
                       No orders in selected date range.
                     </td>
                   </tr>
                 ) : (
-                  dayWiseRows.map(r => (
-                    <tr key={r.date} className="hover:bg-slate-50">
-                      <td className="py-3 px-4 font-bold text-slate-900">{r.date}</td>
-                      <td className="py-3 px-4">{r.count}</td>
-                      <td className="py-3 px-4 text-emerald-700 font-semibold">₹{r.paid.toLocaleString('en-IN')}</td>
-                      <td className="py-3 px-4 text-right font-black text-slate-900">₹{r.sales.toLocaleString('en-IN')}</td>
+                  collectionRegisterRows.map(r => (
+                    <tr key={r.invoiceNo} className="hover:bg-slate-50">
+                      <td className="py-2.5 px-3 font-mono text-slate-500">{r.srNo}</td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">{r.date}</td>
+                      <td className="py-2.5 px-3 font-bold text-slate-800 whitespace-nowrap">{r.invoiceNo}</td>
+                      <td className="py-2.5 px-3 font-bold text-slate-900">{r.outletName}</td>
+                      <td className="py-2.5 px-3">{r.beatRoute}</td>
+                      <td className="py-2.5 px-3 font-semibold text-indigo-700">{r.salesperson}</td>
+                      <td className="py-2.5 px-3 text-right font-bold text-slate-900">₹{r.invoiceAmount.toLocaleString('en-IN')}</td>
+                      <td className="py-2.5 px-3 text-right font-semibold text-emerald-700">₹{r.collectedAmount.toLocaleString('en-IN')}</td>
+                      <td className="py-2.5 px-3 text-right font-semibold text-rose-700">₹{r.balanceDue.toLocaleString('en-IN')}</td>
+                      <td className="py-2.5 px-3">{r.paymentMode}</td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">{r.dueDate}</td>
+                      <td className="py-2.5 px-3 text-center">{r.daysOverdue}</td>
+                      <td className="py-2.5 px-3 text-center">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          r.status === 'Paid'
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : r.status === 'Overdue'
+                            ? 'bg-rose-100 text-rose-700'
+                            : 'bg-amber-100 text-amber-700'
+                        }`}>
+                          {r.status}
+                        </span>
+                      </td>
                     </tr>
                   ))
                 )}
@@ -477,15 +678,19 @@ export const AdminReportsPage: React.FC = () => {
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase text-[10px] font-semibold">
                 <tr>
-                  <th className="py-3.5 px-4">Route / City</th>
-                  <th className="py-3.5 px-4">Orders</th>
-                  <th className="py-3.5 px-4 text-right">Total Sales</th>
+                  <th className="py-3.5 px-4">Beat / Route</th>
+                  <th className="py-3.5 px-4">Outlets / Orders</th>
+                  <th className="py-3.5 px-4 text-right">Invoiced Amount</th>
+                  <th className="py-3.5 px-4 text-right">Collected Amount</th>
+                  <th className="py-3.5 px-4 text-right">Pending Balance</th>
+                  <th className="py-3.5 px-4 text-center">Recovery %</th>
+                  <th className="py-3.5 px-4">Assigned Salesperson</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {routeWiseRows.length === 0 ? (
                   <tr>
-                    <td colSpan={3} className="p-8 text-center text-slate-500">
+                    <td colSpan={7} className="p-8 text-center text-slate-500">
                       No route sales in selected date range.
                     </td>
                   </tr>
@@ -494,7 +699,11 @@ export const AdminReportsPage: React.FC = () => {
                     <tr key={r.route} className="hover:bg-slate-50">
                       <td className="py-3 px-4 font-bold text-slate-900">{r.route}</td>
                       <td className="py-3 px-4">{r.ordersCount}</td>
-                      <td className="py-3 px-4 text-right font-black text-slate-900">₹{r.revenue.toLocaleString('en-IN')}</td>
+                      <td className="py-3 px-4 text-right font-bold text-slate-900">₹{r.invoiced.toLocaleString('en-IN')}</td>
+                      <td className="py-3 px-4 text-right font-semibold text-emerald-700">₹{r.collected.toLocaleString('en-IN')}</td>
+                      <td className="py-3 px-4 text-right font-semibold text-rose-700">₹{r.pending.toLocaleString('en-IN')}</td>
+                      <td className="py-3 px-4 text-center font-bold">{r.recoveryPct}%</td>
+                      <td className="py-3 px-4 text-slate-700">{r.salesperson || 'Unassigned'}</td>
                     </tr>
                   ))
                 )}
@@ -508,16 +717,19 @@ export const AdminReportsPage: React.FC = () => {
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase text-[10px] font-semibold">
                 <tr>
-                  <th className="py-3.5 px-4">Sales Executive / Engineer</th>
-                  <th className="py-3.5 px-4">Assigned Orders</th>
-                  <th className="py-3.5 px-4">Delivered / Activated</th>
-                  <th className="py-3.5 px-4 text-right">Total Sales</th>
+                  <th className="py-3.5 px-4">Salesperson (SR)</th>
+                  <th className="py-3.5 px-4">Assigned Beat</th>
+                  <th className="py-3.5 px-4">Outlets Covered</th>
+                  <th className="py-3.5 px-4 text-right">Total Invoiced</th>
+                  <th className="py-3.5 px-4 text-right">Total Collected</th>
+                  <th className="py-3.5 px-4 text-right">Pending Balance</th>
+                  <th className="py-3.5 px-4 text-center">Achievement %</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {executiveWiseRows.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="p-8 text-center text-slate-500">
+                    <td colSpan={7} className="p-8 text-center text-slate-500">
                       No executive data in selected date range.
                     </td>
                   </tr>
@@ -525,9 +737,12 @@ export const AdminReportsPage: React.FC = () => {
                   executiveWiseRows.map(r => (
                     <tr key={r.executive} className="hover:bg-slate-50">
                       <td className="py-3 px-4 font-bold text-slate-900">{r.executive}</td>
+                      <td className="py-3 px-4 text-slate-600">{r.beat || 'All'}</td>
                       <td className="py-3 px-4">{r.ordersCount}</td>
-                      <td className="py-3 px-4 text-emerald-700 font-semibold">{r.deliveredCount}</td>
-                      <td className="py-3 px-4 text-right font-black text-slate-900">₹{r.revenue.toLocaleString('en-IN')}</td>
+                      <td className="py-3 px-4 text-right font-bold text-slate-900">₹{r.invoiced.toLocaleString('en-IN')}</td>
+                      <td className="py-3 px-4 text-right font-semibold text-emerald-700">₹{r.collected.toLocaleString('en-IN')}</td>
+                      <td className="py-3 px-4 text-right font-semibold text-rose-700">₹{r.pending.toLocaleString('en-IN')}</td>
+                      <td className="py-3 px-4 text-center font-bold">{r.achievementPct}%</td>
                     </tr>
                   ))
                 )}
@@ -537,7 +752,7 @@ export const AdminReportsPage: React.FC = () => {
         )}
 
         {activeTab === 'profit_loss' && (
-          <div className="p-6 space-y-4">
+          <div className="p-6 space-y-6">
             <h3 className="text-sm font-black text-slate-900">
               Profit &amp; Loss Statement — {companyLabel}
             </h3>
@@ -564,6 +779,36 @@ export const AdminReportsPage: React.FC = () => {
                   {netProfit >= 0 ? '+' : '-'}₹{Math.abs(netProfit).toLocaleString('en-IN')}
                 </div>
                 <div className="text-[11px] font-bold text-slate-600 mt-0.5">Profit Margin: {profitMargin}%</div>
+              </div>
+            </div>
+
+            <div className="pt-2">
+              <h4 className="text-xs font-black text-slate-700 uppercase tracking-wider mb-3">
+                Payment Mode Breakdown &amp; Collection Channel Analysis
+              </h4>
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase text-[10px] font-semibold">
+                    <tr>
+                      <th className="py-3 px-4">Payment Mode</th>
+                      <th className="py-3 px-4">Transaction Count</th>
+                      <th className="py-3 px-4 text-right">Total Collected</th>
+                      <th className="py-3 px-4 text-center">% of Total Collections</th>
+                      <th className="py-3 px-4 text-right">Average Ticket Size</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {paymentModeRows.map(pm => (
+                      <tr key={pm.mode} className="hover:bg-slate-50">
+                        <td className="py-2.5 px-4 font-bold text-slate-900">{pm.mode}</td>
+                        <td className="py-2.5 px-4">{pm.count}</td>
+                        <td className="py-2.5 px-4 text-right font-bold text-emerald-700">₹{pm.collected.toLocaleString('en-IN')}</td>
+                        <td className="py-2.5 px-4 text-center">{pm.sharePct}%</td>
+                        <td className="py-2.5 px-4 text-right font-semibold">₹{pm.avgTicket.toLocaleString('en-IN')}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </div>
           </div>

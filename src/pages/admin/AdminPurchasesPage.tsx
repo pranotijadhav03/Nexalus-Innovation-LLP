@@ -10,13 +10,18 @@ import { AdminOutletContext } from '../../components/admin/AdminLayout';
 import {
   createPurchase,
   createProduct,
+  createCategory,
+  getCachedCategories,
   deletePurchase,
   getCachedProducts,
   getCachedPurchases,
   getProducts,
+  getServiceAreas,
+  getCachedServiceAreas,
+  updateServiceArea,
   subscribeToPurchases
 } from '../../firebase/services';
-import type { CompanyScopeId, Product, PurchaseItem, PurchaseRecord } from '../../types';
+import type { CompanyScopeId, Product, PurchaseItem, PurchaseRecord, ServiceArea } from '../../types';
 import { Modal } from '../../components/common/Modal';
 import { Button } from '../../components/common/Button';
 import { Input, Select, TextArea } from '../../components/common/Input';
@@ -78,6 +83,29 @@ export const AdminPurchasesPage: React.FC = () => {
   const [attachmentDataUrl, setAttachmentDataUrl] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
+  // Large Location Assignment Modal State
+  const [isLocationAssignOpen, setIsLocationAssignOpen] = useState(false);
+  const [selectedItemIndices, setSelectedItemIndices] = useState<number[]>([]);
+  const [isAssignFormVisible, setIsAssignFormVisible] = useState(false);
+  const [storageAreas, setStorageAreas] = useState<ServiceArea[]>(() =>
+    getCachedServiceAreas().filter(s => s.brandId === 'am-distributors')
+  );
+  const [locCity, setLocCity] = useState('');
+  const [locArea, setLocArea] = useState('');
+  const [locGodown, setLocGodown] = useState('');
+  const [locFridge, setLocFridge] = useState('');
+  const [newGodownInline, setNewGodownInline] = useState('');
+  const [newFridgeInline, setNewFridgeInline] = useState('');
+
+  useEffect(() => {
+    getServiceAreas()
+      .then(list => {
+        const amList = list.filter(s => s.brandId === 'am-distributors');
+        if (amList.length > 0) setStorageAreas(amList);
+      })
+      .catch(() => {});
+  }, []);
+
   // View / Delete Modal State
   const [viewPurchase, setViewPurchase] = useState<PurchaseRecord | null>(null);
   const [deleteCandidate, setDeleteCandidate] = useState<PurchaseRecord | null>(null);
@@ -85,7 +113,16 @@ export const AdminPurchasesPage: React.FC = () => {
   useEffect(() => {
     const unsub = subscribeToPurchases(setPurchases, activeCompany);
     getProducts(undefined, false).then(setProducts).catch(() => {});
-    return () => unsub();
+    const onUpdate = (e: any) => {
+      if (!e.detail?.key || e.detail.key.includes('products')) {
+        getProducts(undefined, false).then(setProducts).catch(() => {});
+      }
+    };
+    window.addEventListener('nexalus_data_update', onUpdate);
+    return () => {
+      unsub();
+      window.removeEventListener('nexalus_data_update', onUpdate);
+    };
   }, [activeCompany]);
 
   const departmentProducts = useMemo(() => {
@@ -127,21 +164,55 @@ export const AdminPurchasesPage: React.FC = () => {
 
   const handleDownloadTemplate = () => {
     const sampleRows = (departmentProducts.slice(0, 3).length > 0
-      ? departmentProducts.slice(0, 3).map(p => ({
-          'Item Name': p.name,
-          'SKU / Model': p.modelNumber || p.id,
-          Quantity: 10,
-          'Unit Cost': p.price ? Math.round(p.price * 0.75) : 500,
-          'Tax %': 18
-        }))
+      ? departmentProducts.slice(0, 3).map((p, idx) => {
+          const rate = p.price ? Math.round(p.price * 0.75) : 500;
+          const qty = 10;
+          return {
+            'Sr.No.': idx + 1,
+            'Particulars/item description': p.name,
+            'HSN/SAC': p.hsnCode || '21050000',
+            'GST %': p.gstPercent ?? 5,
+            MRP: p.mrp ?? p.price ?? rate,
+            'Batch No': p.batchNo || '',
+            'Mfg/Exp.dt': p.mfgExpDate || '',
+            Qty: qty,
+            Rate: rate,
+            Amount: qty * rate,
+            Category: p.categoryName || 'Wholesale Stock'
+          };
+        })
       : [
-          { 'Item Name': 'Sample Product 1', 'SKU / Model': 'SKU-001', Quantity: 10, 'Unit Cost': 500, 'Tax %': 18 },
-          { 'Item Name': 'Sample Product 2', 'SKU / Model': 'SKU-002', Quantity: 5, 'Unit Cost': 1200, 'Tax %': 18 }
+          {
+            'Sr.No.': 1,
+            'Particulars/item description': 'Sample Product 1',
+            'HSN/SAC': '21050000',
+            'GST %': 5,
+            MRP: 40,
+            'Batch No': 'B-101',
+            'Mfg/Exp.dt': '12/26 - 06/27',
+            Qty: 10,
+            Rate: 154.23,
+            Amount: 1542.3,
+            Category: 'Wholesale Stock'
+          },
+          {
+            'Sr.No.': 2,
+            'Particulars/item description': 'Sample Product 2',
+            'HSN/SAC': '21050000',
+            'GST %': 5,
+            MRP: 30,
+            'Batch No': 'B-102',
+            'Mfg/Exp.dt': '12/26 - 06/27',
+            Qty: 5,
+            Rate: 231.34,
+            Amount: 1156.7,
+            Category: 'Wholesale Stock'
+          }
         ]);
     const ws = XLSX.utils.json_to_sheet(sampleRows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Purchase_Items');
-    XLSX.writeFile(wb, `Vyapar_Purchase_Template_${activeCompany}.xlsx`);
+    XLSX.writeFile(wb, `Purchase_Product_Template_${activeCompany}.xlsx`);
   };
 
   const handleExcelUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -158,27 +229,51 @@ export const AdminPurchasesPage: React.FC = () => {
         return;
       }
 
+      const toNum = (v: any) => Number(String(v ?? '').replace(/,/g, '').trim()) || 0;
+
       const parsed: PurchaseItem[] = rows
         .map(r => {
-          const itemName = String(r['Item Name'] || r['itemName'] || r['Product'] || r['Name'] || '').trim();
+          const itemName = String(
+            r['Particulars/item description'] ||
+              r['Particulars'] ||
+              r['Item Description'] ||
+              r['Item Name'] ||
+              r['itemName'] ||
+              r['Product'] ||
+              r['Name'] ||
+              ''
+          ).trim();
           const sku = String(r['SKU / Model'] || r['SKU'] || r['Model'] || r['sku'] || '').trim();
-          const quantity = Number(r['Quantity'] || r['Qty'] || r['quantity'] || 0);
-          const unitCost = Number(r['Unit Cost'] || r['Rate'] || r['Price'] || r['unitCost'] || 0);
-          const taxPercent = Number(r['Tax %'] || r['GST %'] || r['taxPercent'] || 0);
+          const hsnCode = String(r['HSN/SAC'] || r['HSN'] || r['SAC'] || r['hsnCode'] || '').trim();
+          const mrpVal = toNum(r['MRP'] || r['mrp']);
+          const batchNo = String(r['Batch No'] || r['Batch'] || r['batchNo'] || '').trim();
+          const mfgExpDate = String(r['Mfg/Exp.dt'] || r['Mfg/Exp'] || r['Exp Date'] || r['mfgExpDate'] || '').trim();
+          const quantity = toNum(r['Qty'] || r['Quantity'] || r['quantity']);
+          const unitCost = toNum(r['Rate'] || r['Unit Cost'] || r['Price'] || r['unitCost']);
+          const taxPercent = toNum(r['GST %'] || r['Tax %'] || r['taxPercent']);
+          const amount = toNum(r['Amount'] || r['Total'] || r['totalCost']);
+          const catName = String(r['Category'] || r['category'] || '').trim();
 
           const matched =
             departmentProducts.find(p => sku && (p.modelNumber || '').toLowerCase() === sku.toLowerCase()) ||
             departmentProducts.find(p => itemName && p.name.toLowerCase() === itemName.toLowerCase());
 
-          return recalcRow({
+          const rowItem = recalcRow({
             productId: matched?.id,
             itemName: matched?.name || itemName,
             sku: matched?.modelNumber || sku,
+            ...(hsnCode ? { hsnCode } : {}),
+            ...(mrpVal > 0 ? { mrp: mrpVal } : {}),
+            ...(batchNo ? { batchNo } : {}),
+            ...(mfgExpDate ? { mfgExpDate } : {}),
             quantity,
             unitCost,
             taxPercent,
-            totalCost: 0
+            totalCost: amount > 0 ? amount : 0,
+            ...(catName ? { categoryName: catName } : {})
           });
+          if (amount > 0) rowItem.totalCost = amount;
+          return rowItem;
         })
         .filter(item => item.itemName && item.quantity > 0);
 
@@ -189,7 +284,7 @@ export const AdminPurchasesPage: React.FC = () => {
 
       setItems(parsed);
       setAttachmentName(file.name);
-      success('Excel Imported', `Loaded ${parsed.length} line item(s) from ${file.name}.`);
+      success('Excel Imported', `Loaded ${parsed.length} line item(s) from ${file.name}. Review details & click Save to assign locations.`);
     } catch (err: any) {
       error('Excel Parse Error', err.message || 'Could not read Excel/CSV file.');
     }
@@ -222,35 +317,123 @@ export const AdminPurchasesPage: React.FC = () => {
       for (let i = 1; i <= pdf.numPages; i++) {
         const page = await pdf.getPage(i);
         const content = await page.getTextContent();
-        const rowsByY = new Map<number, string[]>();
-        for (const it of content.items as any[]) {
-          if (!it.str || !it.str.trim()) continue;
-          const y = Math.round((it.transform?.[5] || 0) / 4) * 4;
-          if (!rowsByY.has(y)) rowsByY.set(y, []);
-          rowsByY.get(y)!.push(it.str.trim());
+        const rawItems = (content.items as any[])
+          .filter(it => it.str && it.str.trim())
+          .map(it => ({
+            x: Number(it.transform?.[4] || 0),
+            y: Number(it.transform?.[5] || 0),
+            str: it.str.trim()
+          }))
+          .sort((a, b) => b.y - a.y);
+
+        // Cluster items within 5px Y-tolerance into the same visual row (avoids bucket-boundary splits)
+        const rowGroups: Array<{ y: number; cells: Array<{ x: number; str: string }> }> = [];
+        for (const item of rawItems) {
+          const existing = rowGroups.find(g => Math.abs(g.y - item.y) <= 5);
+          if (existing) {
+            existing.cells.push({ x: item.x, str: item.str });
+          } else {
+            rowGroups.push({ y: item.y, cells: [{ x: item.x, str: item.str }] });
+          }
         }
-        const sortedYs = Array.from(rowsByY.keys()).sort((a, b) => b - a);
-        for (const y of sortedYs) {
-          extractedLines.push(rowsByY.get(y)!.join(' '));
+        rowGroups.sort((a, b) => b.y - a.y);
+        for (const group of rowGroups) {
+          group.cells.sort((a, b) => a.x - b.x);
+          extractedLines.push(group.cells.map(c => c.str).join(' '));
         }
       }
 
+      // Auto-extract Invoice No, Supplier Name & GSTIN from header lines
+      const fullText = extractedLines.join('\n');
+      const invLineMatch = fullText.match(/Invoice\s*No\.?[^\n]*\n\s*([A-Z0-9][A-Z0-9\/\-]{2,25})/i);
+      const invInlineMatch = fullText.match(/Invoice\s*No\.?\s*[:\-]+\s*([A-Z0-9][A-Z0-9\/\-]{2,25})/i);
+      const rawInv = (invInlineMatch?.[1] || invLineMatch?.[1] || '').trim();
+      if (rawInv && !/^(dated|date|ref|reference)$/i.test(rawInv)) {
+        setBillNumber(rawInv);
+      }
+      const gstMatch = fullText.match(/\b[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}\b/);
+      if (gstMatch && !supplierGstin.trim()) {
+        setSupplierGstin(gstMatch[0]);
+      }
+      if (!supplierName.trim()) {
+        const labeledSupplier = fullText.match(/(?:supplier|vendor|from|billed\s*by|m\/s)\s*[:\-]?\s*([A-Za-z0-9\s&.,'()-]{3,60})/i);
+        if (labeledSupplier?.[1]) {
+          setSupplierName(labeledSupplier[1].trim());
+        } else {
+          const headerLine = extractedLines
+            .slice(0, 6)
+            .map(l => l.replace(/\s*[-–—]\s*(tax\s*invoice|invoice|bill|challan).*$/i, '').trim())
+            .find(
+              l =>
+                l.length >= 3 &&
+                !/^(tax\s*invoice|invoice|bill|date|gstin|sr\.?\s*no|\(original)/i.test(l) &&
+                !/^\d+[.)]/.test(l)
+            );
+          if (headerLine) {
+            setSupplierName(headerLine);
+          }
+        }
+      }
+
+      // Join wrapped Tally continuation lines (e.g. "3 Premium Cup..." followed by "21050000 5 % 40.00 10 Box 154.23 1,542.29")
+      const mergedLines: string[] = [];
+      for (let i = 0; i < extractedLines.length; i++) {
+        const cur = extractedLines[i].trim();
+        const next = (extractedLines[i + 1] || '').trim();
+        if (/^\d+\s+[A-Za-z]/.test(cur) && !/\d[\d,]*\.\d{2}$/.test(cur) && /\b\d{4,8}\s+\d+(?:\.\d+)?\s*%/.test(next)) {
+          mergedLines.push(`${cur} ${next}`);
+          i++;
+        } else {
+          mergedLines.push(cur);
+        }
+      }
+
+      const parseNum = (s?: string) => (s ? Number(s.replace(/,/g, '')) || 0 : 0);
       const parsedItems: PurchaseItem[] = [];
-      for (const rawLine of extractedLines) {
-        const line = rawLine.trim();
-        // Match lines like: "1. Belgian Chocolate 5L Tub 10 450" or "Butterscotch 5L Tub 10 450 4500"
-        const match = line.match(/^(?:\d+[.)]\s*)?([A-Za-z][A-Za-z0-9\s\-\/()&.]{2,55}?)\s+(\d+(?:\.\d+)?)\s+(?:pcs|box|nos|tub|carton|ltr|kg)?\s*(\d+(?:\.\d+)?)/i);
+      for (const line of mergedLines) {
+        if (/^(sr\.?\s*no|total|cgst|sgst|igst|round\s*off|taxable|amount\s*chargeable|previous\s*balance|current\s*balance)/i.test(line)) {
+          continue;
+        }
+        // 1. Tally Invoice row: SrNo Particulars HSN(4-8 digits) GST% [MRP] Qty [Unit] Rate Amount
+        const tallyMatch = line.match(
+          /^(\d+)\s+(.+?)\s+(\d{4,8})\s+(\d+(?:\.\d+)?)\s*%\s+(?:([\d,]+\.\d{2})\s+)?(\d+(?:\.\d+)?)\s*(?:Box|BAG|Nos|Pcs|Tub|Carton|Ltr|Kg|Unit|Units|Pack|Jar)?\s+([\d,]+(?:\.\d+)?)\s+([\d,]+(?:\.\d+)?)$/i
+        );
+        if (tallyMatch) {
+          const itemName = tallyMatch[2].trim();
+          const hsnCode = tallyMatch[3].trim();
+          const gstPct = parseNum(tallyMatch[4]);
+          const mrpVal = parseNum(tallyMatch[5]);
+          const qty = parseNum(tallyMatch[6]) || 1;
+          const rate = parseNum(tallyMatch[7]);
+          const amount = parseNum(tallyMatch[8]) || qty * rate;
+          if (itemName && qty > 0) {
+            parsedItems.push({
+              itemName,
+              hsnCode,
+              taxPercent: gstPct,
+              ...(mrpVal > 0 ? { mrp: mrpVal } : {}),
+              quantity: qty,
+              unitCost: rate,
+              totalCost: amount
+            });
+            continue;
+          }
+        }
+
+        // 2. Generic PDF row fallback: "Item Name 10 Box 450 4,500"
+        const match = line.match(/^(?:\d+[.)]?\s*)?([A-Za-z][A-Za-z0-9\s\-\/()&.]{2,55}?)\s+(\d+(?:\.\d+)?)\s+(?:pcs|box|nos|bag|tub|carton|ltr|kg)?\s*([\d,]+(?:\.\d+)?)(?:\s+([\d,]+(?:\.\d+)?))?$/i);
         if (match) {
           const itemName = match[1].trim();
-          const qty = Number(match[2]) || 1;
-          const rate = Number(match[3]) || 0;
-          if (itemName && qty > 0 && rate > 0 && !/total|gst|tax|amount|date|invoice|bill/i.test(itemName)) {
+          const qty = parseNum(match[2]) || 1;
+          const rate = parseNum(match[3]);
+          const amount = parseNum(match[4]) || qty * rate;
+          if (itemName && qty > 0 && rate > 0 && !/total|gst|tax|amount|date|invoice|bill|balance|cgst|sgst/i.test(itemName)) {
             parsedItems.push({
               itemName,
               quantity: qty,
               unitCost: rate,
               taxPercent: 0,
-              totalCost: qty * rate
+              totalCost: amount
             });
           }
         }
@@ -258,7 +441,7 @@ export const AdminPurchasesPage: React.FC = () => {
 
       if (parsedItems.length > 0) {
         setItems(parsedItems);
-        success('PDF Parsed & Attached', `Extracted ${parsedItems.length} item(s) from ${file.name}.`);
+        success('PDF Parsed & Attached', `Extracted ${parsedItems.length} item(s) from ${file.name}. Review details & click Save to assign locations.`);
       } else {
         success('PDF Attached', `${file.name} attached. Enter or verify line items below.`);
       }
@@ -279,17 +462,9 @@ export const AdminPurchasesPage: React.FC = () => {
     };
   }, [items]);
 
-  const handleSavePurchase = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!supplierName.trim() || !billNumber.trim()) {
-      error('Missing Details', 'Supplier Name and Bill Number are required.');
-      return;
-    }
-    const validItems = items.filter(it => it.itemName.trim() && it.quantity > 0);
-    if (validItems.length === 0) {
-      error('No Items', 'Please add at least one item with quantity > 0.');
-      return;
-    }
+  const executeSavePurchase = async (itemsToSave: PurchaseItem[]) => {
+    const validItems = itemsToSave.filter(it => it.itemName.trim() && it.quantity > 0);
+    if (validItems.length === 0) return;
 
     setIsSaving(true);
     try {
@@ -312,7 +487,9 @@ export const AdminPurchasesPage: React.FC = () => {
         notes: notes.trim()
       });
 
-      // Auto-create any new products in the Product Catalog so they appear in Catalog & Landing Page
+      // Auto-create any missing categories + new products in Catalog
+      const existingCats = getCachedCategories(activeCompany);
+      const createdCatMap = new Map<string, string>();
       let createdCatalogCount = 0;
       const targetBrand =
         activeCompany === 'am-distributors'
@@ -323,7 +500,31 @@ export const AdminPurchasesPage: React.FC = () => {
       for (let idx = 0; idx < validItems.length; idx++) {
         const it = validItems[idx];
         const cleanName = it.itemName.trim();
-        const exists = products.some(
+        const defaultCat = activeCompany === 'am-distributors' ? 'Wholesale Stock' : 'Commercial Hardware';
+        const catName = (it.categoryName || defaultCat).trim();
+        const catSlug = catName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+        let catId = createdCatMap.get(catName.toLowerCase());
+        if (!catId) {
+          const foundCat = existingCats.find(c => c.name.trim().toLowerCase() === catName.toLowerCase());
+          if (foundCat) {
+            catId = foundCat.id;
+          } else {
+            const newCat = await createCategory(
+              {
+                brandId: targetBrand,
+                companyId: activeCompany,
+                name: catName,
+                slug: catSlug,
+                description: '',
+                sourceNote: `Auto-added from Purchase Bill #${billNumber.trim()}`
+              },
+              activeCompany
+            );
+            catId = newCat.id;
+            createdCatMap.set(catName.toLowerCase(), catId);
+          }
+        }
+        const exists = departmentProducts.some(
           p => p.id === it.productId || p.name.trim().toLowerCase() === cleanName.toLowerCase()
         );
         if (!exists) {
@@ -333,17 +534,24 @@ export const AdminPurchasesPage: React.FC = () => {
             companyId: activeCompany,
             name: cleanName,
             slug: cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
-            categoryId: 'wholesale-stock',
-            categoryName: 'Wholesale Stock',
-            description: `Added via Purchase Bill #${billNumber.trim()}`,
+            categoryId: catId || 'wholesale-stock',
+            categoryName: catName,
+            description: '',
+            sourceNote: `Added via Purchase Bill #${billNumber.trim()}`,
             specifications: {},
             images: uploadedImg ? [uploadedImg] : [],
             price: Number(it.unitCost) || 0,
+            ...(it.mrp ? { mrp: Number(it.mrp) } : {}),
+            ...(it.hsnCode ? { hsnCode: it.hsnCode } : {}),
+            ...(it.taxPercent !== undefined ? { gstPercent: Number(it.taxPercent) } : {}),
+            ...(it.batchNo ? { batchNo: it.batchNo } : {}),
+            ...(it.mfgExpDate ? { mfgExpDate: it.mfgExpDate } : {}),
             currency: 'INR',
             availability: 'in_stock',
             stockQuantity: Number(it.quantity) || 0,
             featured: true,
-            published: true
+            published: true,
+            ...(it.storageLocation ? { storageLocation: it.storageLocation } : {})
           });
           createdCatalogCount++;
         }
@@ -353,12 +561,36 @@ export const AdminPurchasesPage: React.FC = () => {
         'Purchase Recorded & Stock Updated',
         `Bill #${purchase.billNumber} saved (₹${purchase.totalAmount.toLocaleString('en-IN')}). ${updatedProductsCount} stock(s) updated${createdCatalogCount > 0 ? `, ${createdCatalogCount} new product(s) added to Catalog & Landing Page` : ''}.`
       );
+      setIsLocationAssignOpen(false);
       setIsModalOpen(false);
     } catch (err: any) {
       error('Save Failed', err.message || 'Could not record purchase.');
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const handleSavePurchase = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!supplierName.trim() || !billNumber.trim()) {
+      error('Missing Details', 'Supplier Name and Bill Number are required.');
+      return;
+    }
+    const validItems = items.filter(it => it.itemName.trim() && it.quantity > 0);
+    if (validItems.length === 0) {
+      error('No Items', 'Please add at least one item with quantity > 0.');
+      return;
+    }
+
+    const hasUnassigned = activeCompany === 'am-distributors' && validItems.some(it => !it.storageLocation);
+    if (hasUnassigned) {
+      setSelectedItemIndices([]);
+      setIsAssignFormVisible(false);
+      setIsLocationAssignOpen(true);
+      return;
+    }
+
+    await executeSavePurchase(validItems);
   };
 
   const filtered = purchases.filter(p => {
@@ -507,7 +739,11 @@ export const AdminPurchasesPage: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filtered.map(p => (
-                  <tr key={p.id} className="hover:bg-slate-50/70">
+                  <tr
+                    key={p.id}
+                    onClick={() => setViewPurchase(p)}
+                    className="hover:bg-slate-50/70 cursor-pointer transition-colors"
+                  >
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       <div className="font-bold text-slate-900">{p.billNumber}</div>
                       <div className="text-[10px] text-slate-500">{p.purchaseDate}</div>
@@ -555,7 +791,7 @@ export const AdminPurchasesPage: React.FC = () => {
                         {p.paymentStatus}
                       </span>
                     </td>
-                    <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-1">
+                    <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-1" onClick={e => e.stopPropagation()}>
                       <button
                         type="button"
                         onClick={() => setViewPurchase(p)}
@@ -767,6 +1003,7 @@ export const AdminPurchasesPage: React.FC = () => {
                     <Input
                       label="Unit Cost (₹)"
                       type="number"
+                      step="any"
                       min={0}
                       value={row.unitCost}
                       onChange={e =>
@@ -780,6 +1017,7 @@ export const AdminPurchasesPage: React.FC = () => {
                     <Input
                       label="GST %"
                       type="number"
+                      step="any"
                       min={0}
                       value={row.taxPercent || 0}
                       onChange={e =>
@@ -823,6 +1061,48 @@ export const AdminPurchasesPage: React.FC = () => {
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     )}
+                  </div>
+                  <div className="sm:col-span-12 grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-200/70">
+                    <Input
+                      label="HSN/SAC"
+                      placeholder="21050000"
+                      value={row.hsnCode || ''}
+                      onChange={e =>
+                        setItems(prev => prev.map((it, i) => (i === idx ? { ...it, hsnCode: e.target.value } : it)))
+                      }
+                    />
+                    <Input
+                      label="MRP (₹)"
+                      type="number"
+                      step="any"
+                      placeholder="MRP"
+                      value={row.mrp ?? ''}
+                      onChange={e =>
+                        setItems(prev =>
+                          prev.map((it, i) =>
+                            i === idx ? { ...it, mrp: e.target.value ? Number(e.target.value) : undefined } : it
+                          )
+                        )
+                      }
+                    />
+                    <Input
+                      label="Batch No"
+                      placeholder="Batch No"
+                      value={row.batchNo || ''}
+                      onChange={e =>
+                        setItems(prev =>
+                          prev.map((it, i) => (i === idx ? { ...it, batchNo: e.target.value.toUpperCase() } : it))
+                        )
+                      }
+                    />
+                    <Input
+                      label="Mfg/Exp.dt"
+                      placeholder="e.g. 12/26 - 06/27"
+                      value={row.mfgExpDate || ''}
+                      onChange={e =>
+                        setItems(prev => prev.map((it, i) => (i === idx ? { ...it, mfgExpDate: e.target.value } : it)))
+                      }
+                    />
                   </div>
                 </div>
               ))}
@@ -882,6 +1162,7 @@ export const AdminPurchasesPage: React.FC = () => {
                 <thead className="bg-slate-50 border-b border-slate-200 text-[10px] uppercase text-slate-500">
                   <tr>
                     <th className="p-2.5">Item</th>
+                    <th className="p-2.5">Storage Location (City → Area → Godown → Fridge)</th>
                     <th className="p-2.5">Qty</th>
                     <th className="p-2.5">Rate</th>
                     <th className="p-2.5 text-right">Total</th>
@@ -891,6 +1172,15 @@ export const AdminPurchasesPage: React.FC = () => {
                   {viewPurchase.items.map((it, i) => (
                     <tr key={i}>
                       <td className="p-2.5 font-semibold text-slate-900">{it.itemName}</td>
+                      <td className="p-2.5 text-[11px] text-slate-600">
+                        {it.storageLocation ? (
+                          <span className="inline-flex flex-wrap items-center gap-1 px-2 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-teal-800 font-semibold">
+                            {it.storageLocation.city} → {it.storageLocation.area} → {it.storageLocation.godown} → {it.storageLocation.fridge}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400 italic">Default / Unassigned</span>
+                        )}
+                      </td>
                       <td className="p-2.5">{it.quantity}</td>
                       <td className="p-2.5">₹{it.unitCost}</td>
                       <td className="p-2.5 text-right font-bold">₹{it.totalCost.toLocaleString('en-IN')}</td>
@@ -942,6 +1232,292 @@ export const AdminPurchasesPage: React.FC = () => {
             </Button>
           </div>
         </div>
+      </Modal>
+
+      {/* LARGE BILL PRODUCT LOCATION ASSIGNMENT MODAL */}
+      <Modal
+        isOpen={isLocationAssignOpen}
+        onClose={() => setIsLocationAssignOpen(false)}
+        title="Assign Fetched Bill Products to Storage Location"
+        subtitle="Select products to assign to a City → Area → Godown → Fridge, or assign remaining products to the Default Branch."
+        maxWidth="4xl"
+      >
+        {(() => {
+          const unassigned = items
+            .map((it, idx) => ({ it, idx }))
+            .filter(({ it }) => !it.storageLocation);
+          const uniqueCities = Array.from(new Set(storageAreas.map(s => s.city).filter(Boolean)));
+          const areasInCity = storageAreas.filter(s => s.city === locCity);
+          const areaOptions = Array.from(
+            new Set(
+              areasInCity.flatMap(a =>
+                a.locality
+                  .split(',')
+                  .map(s => s.trim())
+                  .filter(Boolean)
+              )
+            )
+          );
+          const selectedAreaObj = areasInCity.find(
+            a =>
+              a.locality === locArea ||
+              a.locality
+                .split(',')
+                .map(s => s.trim())
+                .includes(locArea)
+          );
+          const selectedGodownObj = (selectedAreaObj?.godowns || []).find(g => g.name === locGodown);
+
+          return (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                <span className="text-xs font-bold text-slate-700">
+                  Remaining Unassigned Products: <strong className="text-slate-900">{unassigned.length}</strong> / {items.length}
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="primary"
+                    disabled={selectedItemIndices.length === 0}
+                    onClick={() => setIsAssignFormVisible(true)}
+                  >
+                    Assign Selected ({selectedItemIndices.length}) to Location
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={isSaving}
+                    onClick={async () => {
+                      const defaultArea = storageAreas.find(a => a.isDefaultBranch);
+                      const defaultCity = defaultArea?.city || 'Chiplun (Default Branch)';
+                      const defaultLocName = defaultArea?.locality?.split(',')[0]?.trim() || 'Main Depot';
+                      const defaultGodown = defaultArea?.godowns?.[0]?.name || 'Primary Godown';
+                      const defaultFridge = defaultArea?.godowns?.[0]?.fridges?.[0]?.name || 'Default Cold-Room';
+                      const nextItems = items.map(it =>
+                        it.storageLocation
+                          ? it
+                          : {
+                              ...it,
+                              storageLocation: {
+                                city: defaultCity,
+                                area: defaultLocName,
+                                godown: defaultGodown,
+                                fridge: defaultFridge
+                              }
+                            }
+                      );
+                      setItems(nextItems);
+                      setSelectedItemIndices([]);
+                      setIsAssignFormVisible(false);
+                      await executeSavePurchase(nextItems);
+                    }}
+                  >
+                    {isSaving ? 'Saving...' : 'Assign Remaining to Default Branch & Save'}
+                  </Button>
+                </div>
+              </div>
+
+              {isAssignFormVisible && selectedItemIndices.length > 0 && (
+                <div className="p-4 rounded-2xl bg-teal-50/70 border border-teal-200 space-y-3">
+                  <div className="text-xs font-black text-teal-900 uppercase tracking-wider">
+                    Select Destination (City → Area → Godown → Fridge) for {selectedItemIndices.length} Selected Product(s)
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                    <Select
+                      label="City *"
+                      value={locCity}
+                      onChange={e => {
+                        setLocCity(e.target.value);
+                        setLocArea('');
+                        setLocGodown('');
+                        setLocFridge('');
+                      }}
+                      options={[
+                        { value: '', label: 'Select City' },
+                        ...uniqueCities.map(c => ({ value: c, label: c }))
+                      ]}
+                    />
+                    <Select
+                      label="Area *"
+                      value={locArea}
+                      onChange={e => {
+                        setLocArea(e.target.value);
+                        setLocGodown('');
+                        setLocFridge('');
+                      }}
+                      options={[
+                        { value: '', label: 'Select Area' },
+                        ...areaOptions.map(areaName => ({ value: areaName, label: areaName }))
+                      ]}
+                    />
+                    <div>
+                      <Select
+                        label="Godown *"
+                        value={locGodown}
+                        onChange={e => {
+                          setLocGodown(e.target.value);
+                          setLocFridge('');
+                        }}
+                        options={[
+                          { value: '', label: 'Select Godown' },
+                          ...(selectedAreaObj?.godowns || []).map(g => ({ value: g.name, label: g.name }))
+                        ]}
+                      />
+                      {selectedAreaObj && (
+                        <div className="flex gap-1 mt-1.5">
+                          <input
+                            type="text"
+                            placeholder="+ New Godown"
+                            value={newGodownInline}
+                            onChange={e => setNewGodownInline(e.target.value)}
+                            className="flex-1 min-w-0 px-2 py-1 rounded-lg border border-teal-200 bg-white text-[11px]"
+                          />
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const name = newGodownInline.trim();
+                              if (!name || !selectedAreaObj) return;
+                              const nextGodowns = [...(selectedAreaObj.godowns || []), { id: 'gd_' + Date.now(), name, fridges: [] }];
+                              await updateServiceArea(selectedAreaObj.id, { godowns: nextGodowns });
+                              setStorageAreas(prev => prev.map(a => a.id === selectedAreaObj.id ? { ...a, godowns: nextGodowns } : a));
+                              setLocGodown(name);
+                              setLocFridge('');
+                              setNewGodownInline('');
+                              success('Godown Added', `${name} added to ${selectedAreaObj.city}.`);
+                            }}
+                            className="px-2 py-1 rounded-lg bg-teal-600 text-white text-[10px] font-bold hover:bg-teal-700 cursor-pointer shrink-0"
+                          >
+                            Add
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    <div>
+                      <Select
+                        label="Fridge *"
+                        value={locFridge}
+                        onChange={e => setLocFridge(e.target.value)}
+                        options={[
+                          { value: '', label: 'Select Fridge' },
+                          ...(selectedGodownObj?.fridges || []).map(f => ({ value: f.name, label: `${f.name} (${f.temperature || '-18°C'})` }))
+                        ]}
+                      />
+                      {selectedAreaObj && selectedGodownObj && (
+                        <div className="flex gap-1 mt-1.5">
+                          <input
+                            type="text"
+                            placeholder="+ New Fridge"
+                            value={newFridgeInline}
+                            onChange={e => setNewFridgeInline(e.target.value)}
+                            className="flex-1 min-w-0 px-2 py-1 rounded-lg border border-teal-200 bg-white text-[11px]"
+                          />
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const name = newFridgeInline.trim();
+                              if (!name || !selectedAreaObj || !selectedGodownObj) return;
+                              const nextGodowns = (selectedAreaObj.godowns || []).map(g =>
+                                g.id === selectedGodownObj.id
+                                  ? { ...g, fridges: [...g.fridges, { id: 'fr_' + Date.now(), name, temperature: '-18°C' }] }
+                                  : g
+                              );
+                              await updateServiceArea(selectedAreaObj.id, { godowns: nextGodowns });
+                              setStorageAreas(prev => prev.map(a => a.id === selectedAreaObj.id ? { ...a, godowns: nextGodowns } : a));
+                              setLocFridge(name);
+                              setNewFridgeInline('');
+                              success('Fridge Added', `${name} added to ${selectedGodownObj.name}.`);
+                            }}
+                            className="px-2 py-1 rounded-lg bg-sky-600 text-white text-[10px] font-bold hover:bg-sky-700 cursor-pointer shrink-0"
+                          >
+                            Add
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <Button type="button" size="sm" variant="outline" onClick={() => setIsAssignFormVisible(false)}>
+                      Cancel
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="teal"
+                      disabled={!locCity || !locArea || !locGodown || !locFridge || isSaving}
+                      onClick={async () => {
+                        const loc = { city: locCity, area: locArea, godown: locGodown, fridge: locFridge };
+                        const nextItems = items.map((it, idx) =>
+                          selectedItemIndices.includes(idx) ? { ...it, storageLocation: loc } : it
+                        );
+                        setItems(nextItems);
+                        const remainingAfter = nextItems.filter(it => !it.storageLocation).length;
+                        setSelectedItemIndices([]);
+                        setIsAssignFormVisible(false);
+                        success('Location Assigned', `Assigned ${selectedItemIndices.length} product(s) to ${locFridge}.`);
+                        if (remainingAfter === 0) {
+                          await executeSavePurchase(nextItems);
+                        }
+                      }}
+                    >
+                      Confirm Assignment
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              <div className="border border-slate-200 rounded-xl overflow-hidden max-h-72 overflow-y-auto">
+                {unassigned.length === 0 ? (
+                  <div className="p-6 text-center text-xs font-bold text-emerald-700 bg-emerald-50">
+                    All fetched products have been assigned to a storage location!
+                  </div>
+                ) : (
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-[11px] uppercase text-slate-500 font-bold">
+                      <tr>
+                        <th className="px-4 py-2.5 w-10">Select</th>
+                        <th className="px-4 py-2.5">Product Name</th>
+                        <th className="px-4 py-2.5">Qty</th>
+                        <th className="px-4 py-2.5">Unit Cost</th>
+                        <th className="px-4 py-2.5 text-right">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {unassigned.map(({ it, idx }) => {
+                        const checked = selectedItemIndices.includes(idx);
+                        return (
+                          <tr
+                            key={idx}
+                            onClick={() =>
+                              setSelectedItemIndices(prev =>
+                                checked ? prev.filter(i => i !== idx) : [...prev, idx]
+                              )
+                            }
+                            className={`cursor-pointer ${checked ? 'bg-teal-50/60' : 'hover:bg-slate-50'}`}
+                          >
+                            <td className="px-4 py-2.5">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => {}}
+                                className="w-4 h-4 rounded text-teal-600"
+                              />
+                            </td>
+                            <td className="px-4 py-2.5 font-bold text-slate-900">{it.itemName}</td>
+                            <td className="px-4 py-2.5 text-slate-700">{it.quantity}</td>
+                            <td className="px-4 py-2.5 text-slate-700">₹{it.unitCost}</td>
+                            <td className="px-4 py-2.5 text-right font-bold text-slate-900">₹{it.totalCost.toLocaleString('en-IN')}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+          );
+        })()}
       </Modal>
     </div>
   );

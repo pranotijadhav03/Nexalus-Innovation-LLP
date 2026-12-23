@@ -130,14 +130,20 @@ export const HomePage: React.FC = () => {
   const [isQuoteModalOpen, setIsQuoteModalOpen] = useState(false);
 
   // Broadband Plans Section State
-  const [homeProviderTab, setHomeProviderTab] = useState<'airtel' | 'bsnl' | 'railwire' | 'one-broadband'>('airtel');
-  const [homeBroadbandPlans, setHomeBroadbandPlans] = useState<BroadbandPlan[]>(() =>
-    getCachedPublishedBroadbandPlans()
-  );
   const isProviderVisible = (id: string) => {
     const p = getCachedBroadbandProviders().find((pr: any) => pr.id === id);
     return p ? p.enabled !== false : true;
   };
+  const [homeProviderTab, setHomeProviderTab] = useState<'airtel' | 'bsnl' | 'railwire' | 'one-broadband'>(() => {
+    const order: Array<'airtel' | 'bsnl' | 'railwire' | 'one-broadband'> = ['airtel', 'bsnl', 'railwire', 'one-broadband'];
+    return order.find(id => {
+      const p = getCachedBroadbandProviders().find((pr: any) => pr.id === id);
+      return p ? p.enabled !== false : true;
+    }) || 'one-broadband';
+  });
+  const [homeBroadbandPlans, setHomeBroadbandPlans] = useState<BroadbandPlan[]>(() =>
+    getCachedPublishedBroadbandPlans()
+  );
   const [homeOnePlans, setHomeOnePlans] = useState<InternetPlan[]>(() => getCachedInternetPlans());
   const [planQuoteItem, setPlanQuoteItem] = useState<{
     providerName: string;
@@ -247,7 +253,7 @@ export const HomePage: React.FC = () => {
   });
 
   const [openFaqId, setOpenFaqId] = useState<string | null>(null);
-  const [parentFaqs] = useState<FAQ[]>(() => getCachedFaqs('corporate'));
+  const [parentFaqs, setParentFaqs] = useState<FAQ[]>(() => getCachedFaqs('corporate'));
 
   useEffect(() => {
     const unsubBB = subscribeToBroadbandPlans((plans) => {
@@ -289,13 +295,21 @@ export const HomePage: React.FC = () => {
         if (freshProds && freshProds.length > 0) setParentProducts(freshProds);
         if (freshCats && freshCats.length > 0) setParentCategories(freshCats);
       }
-      if (key.includes('plans')) {
+      if (key.includes('plans') || key.includes('provider')) {
         setHomeOnePlans(getCachedInternetPlans());
+        const order: Array<'airtel' | 'bsnl' | 'railwire' | 'one-broadband'> = ['airtel', 'bsnl', 'railwire', 'one-broadband'];
+        setHomeProviderTab(curr => {
+          if (isProviderVisible(curr)) return curr;
+          return order.find(id => isProviderVisible(id)) || 'one-broadband';
+        });
       }
       if (key === 'nexalus_site_banners' || key.includes('banners')) {
         const list = getCachedBanners('nexalus');
         const found = list.find(b => b.id === 'ban-parent' || b.brandId === 'nexalus');
         if (found) setHeroBanner(found);
+      }
+      if (key.includes('faqs')) {
+        setParentFaqs(getCachedFaqs('corporate'));
       }
     };
     window.addEventListener('nexalus_data_update', handleDataUpdate);

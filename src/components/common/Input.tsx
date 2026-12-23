@@ -1,10 +1,12 @@
 import React from 'react';
+import { shouldAutoTitleCase, toCamelTitleCase } from '../../utils/textFormat';
 
 interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   label?: string;
   error?: string;
   helperText?: string;
   icon?: React.ReactNode;
+  autoTitleCase?: boolean;
 }
 
 export const Input: React.FC<InputProps> = ({
@@ -12,11 +14,44 @@ export const Input: React.FC<InputProps> = ({
   error,
   helperText,
   icon,
+  autoTitleCase,
   className = '',
   id,
+  onChange,
   ...props
 }) => {
   const inputId = id || (label ? label.toLowerCase().replace(/\s+/g, '-') : undefined);
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const enableTitleCase =
+      autoTitleCase !== undefined
+        ? autoTitleCase
+        : shouldAutoTitleCase({
+            type: props.type,
+            label,
+            placeholder: props.placeholder,
+            name: props.name,
+            id: inputId
+          });
+
+    if (enableTitleCase && e.target.value) {
+      const start = e.target.selectionStart;
+      const end = e.target.selectionEnd;
+      const formatted = toCamelTitleCase(e.target.value);
+      if (formatted !== e.target.value) {
+        e.target.value = formatted;
+        if (start !== null && end !== null) {
+          requestAnimationFrame(() => {
+            try {
+              e.target.setSelectionRange(start, end);
+            } catch {}
+          });
+        }
+      }
+    }
+
+    onChange?.(e);
+  };
 
   return (
     <div className="w-full">
@@ -40,6 +75,7 @@ export const Input: React.FC<InputProps> = ({
               ? 'border-rose-400 bg-rose-50/30 text-rose-900 focus:border-rose-500 focus:ring-rose-500'
               : 'border-slate-300 bg-white text-slate-900 focus:border-blue-600 focus:ring-1 focus:ring-blue-600'
           } ${className}`}
+          onChange={handleChange}
           {...props}
         />
       </div>

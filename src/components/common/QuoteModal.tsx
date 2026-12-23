@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Modal } from './Modal';
-import { DynamicFormFields } from './DynamicFormFields';
+import { DynamicFormFields, useFormConfig } from './DynamicFormFields';
 import { Input, TextArea } from './Input';
 import { Button } from './Button';
 import { submitEnquiry } from '../../firebase/services';
@@ -49,6 +49,14 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const { success, error } = useToast();
+  const scopedCompany = websiteId || brandId;
+  const formConfig = useFormConfig('enquiry', scopedCompany);
+  const getBF = (key: string) => formConfig.builtInFields?.find(f => f.key === key);
+  const fName = getBF('name');
+  const fPhone = getBF('phone');
+  const fEmail = getBF('email');
+  const fLocation = getBF('location');
+  const fMessage = getBF('message');
 
   // Auto-fill user details when logged in
   useEffect(() => {
@@ -169,8 +177,8 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={customTitle || (itemName ? `Get a Quote — ${itemName}` : 'Request a Corporate Quotation')}
-      subtitle={customSubtitle || 'Nexalus Innovations LLP delivers custom enterprise solutions, commercial deployments, and residential packages.'}
+      title={customTitle || formConfig.formTitle || (itemName ? `Get a Quote — ${itemName}` : window.location.pathname.includes('am-distributors') ? 'Request Wholesale Quote' : 'Request a Corporate Quotation')}
+      subtitle={customSubtitle || formConfig.formSubtitle || (window.location.pathname.includes('am-distributors') ? 'A.M. Distributors Chiplun supplies cold-chain ice creams, dairy, and packaged mineral water.' : 'Nexalus Innovations LLP delivers custom enterprise solutions, commercial deployments, and residential packages.')}
       maxWidth="lg"
     >
       {isSuccess ? (
@@ -192,62 +200,72 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Input
-              label="Full Name"
-              placeholder="e.g. Anand Murthy"
-              value={name}
-              onChange={e => setName(e.target.value)}
-              required
-            />
-            <Input
-              label="Phone Number"
-              type="tel"
-              inputMode="numeric"
-              maxLength={10}
-              placeholder="10-digit mobile number"
-              value={phone}
-              onChange={e => {
-                let digits = e.target.value.replace(/\D/g, '');
-                if (digits.length === 12 && digits.startsWith('91')) {
-                  digits = digits.slice(2);
-                } else if (digits.length === 11 && digits.startsWith('0')) {
-                  digits = digits.slice(1);
-                }
-                setPhone(digits.slice(0, 10));
-              }}
-              onKeyDown={e => {
-                if (
-                  !/[0-9]/.test(e.key) &&
-                  !['Backspace', 'Delete', 'Tab', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter'].includes(e.key) &&
-                  !e.ctrlKey &&
-                  !e.metaKey
-                ) {
-                  e.preventDefault();
-                }
-              }}
-              required
-            />
+            {fName?.visible !== false && (
+              <Input
+                label={fName?.label || 'Full Name'}
+                placeholder={fName?.placeholder || 'e.g. Anand Murthy'}
+                value={name}
+                onChange={e => setName(e.target.value)}
+                required={fName?.required ?? true}
+              />
+            )}
+            {fPhone?.visible !== false && (
+              <Input
+                label={fPhone?.label || 'Phone Number'}
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                placeholder={fPhone?.placeholder || '10-digit mobile number'}
+                value={phone}
+                onChange={e => {
+                  let digits = e.target.value.replace(/\D/g, '');
+                  if (digits.length === 12 && digits.startsWith('91')) {
+                    digits = digits.slice(2);
+                  } else if (digits.length === 11 && digits.startsWith('0')) {
+                    digits = digits.slice(1);
+                  }
+                  setPhone(digits.slice(0, 10));
+                }}
+                onKeyDown={e => {
+                  if (
+                    !/[0-9]/.test(e.key) &&
+                    !['Backspace', 'Delete', 'Tab', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter'].includes(e.key) &&
+                    !e.ctrlKey &&
+                    !e.metaKey
+                  ) {
+                    e.preventDefault();
+                  }
+                }}
+                required={fPhone?.required ?? true}
+              />
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Input
-              label="Email Address"
-              type="email"
-              placeholder="anand@company.com"
-              value={email}
-              onChange={e => setEmail(e.target.value)}
-              required
-            />
-            <Input
-              label="Premises / City Location"
-              placeholder="e.g. Koramangala 5th Block, Bengaluru"
-              value={location}
-              onChange={e => setLocation(e.target.value)}
-            />
+            {fEmail?.visible !== false && (
+              <Input
+                label={fEmail?.label || 'Email Address'}
+                type="email"
+                placeholder={fEmail?.placeholder || 'anand@company.com'}
+                value={email}
+                onChange={e => setEmail(e.target.value)}
+                required={fEmail?.required ?? true}
+              />
+            )}
+            {fLocation?.visible !== false && (
+              <Input
+                label={fLocation?.label || 'Premises / City Location'}
+                placeholder={fLocation?.placeholder || 'e.g. Chiplun, Ratnagiri'}
+                value={location}
+                onChange={e => setLocation(e.target.value)}
+                required={fLocation?.required ?? false}
+              />
+            )}
           </div>
 
           <DynamicFormFields
             formKey="enquiry"
+            companyScope={scopedCompany}
             values={adminDynamicValues}
             onChange={setAdminDynamicValues}
           />
@@ -305,13 +323,16 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
             </div>
           )}
 
-          <TextArea
-            label="Specific Requirements / Camera Counts / Speeds"
-            placeholder={customPlaceholder || 'Tell us about the scope of your property, number of cameras or internet speed required...'}
-            rows={3}
-            value={message}
-            onChange={e => setMessage(e.target.value)}
-          />
+          {fMessage?.visible !== false && (
+            <TextArea
+              label={fMessage?.label || (window.location.pathname.includes('am-distributors') ? 'Specific Requirements / Order Volume / Delivery City' : 'Specific Requirements / Camera Counts / Speeds')}
+              placeholder={customPlaceholder || fMessage?.placeholder || (window.location.pathname.includes('am-distributors') ? 'Tell us your shop/outlet name, monthly volume, or ice cream/dairy items required...' : 'Tell us about the scope of your property, number of cameras or internet speed required...')}
+              rows={3}
+              value={message}
+              onChange={e => setMessage(e.target.value)}
+              required={fMessage?.required ?? false}
+            />
+          )}
 
           <div className="pt-2">
             <Button
@@ -321,7 +342,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
               isLoading={isSubmitting}
               icon={<Send className="w-4 h-4" />}
             >
-              Submit Enquiry
+              {formConfig.submitButtonLabel || 'Submit Enquiry'}
             </Button>
           </div>
         </form>

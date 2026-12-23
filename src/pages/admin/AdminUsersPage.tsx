@@ -79,8 +79,8 @@ export const AdminUsersPage: React.FC = () => {
     ? 'nexalus-innovations'
     : 'nexalus-llp';
 
-  // For Master Console: allow super-admin to view All or filter by operating entity
-  const [masterScopeFilter, setMasterScopeFilter] = useState<'all' | CompanyScopeId>('all');
+  // For Master Console: default strictly to Parent Company ('nexalus-llp') so other companies' users don't mix in
+  const [masterScopeFilter, setMasterScopeFilter] = useState<'all' | CompanyScopeId>('nexalus-llp');
 
   const [users, setUsers] = useState<AdminUser[]>(() => getCachedUsers());
   const [isLoading, setIsLoading] = useState(false);
@@ -510,7 +510,7 @@ Login URL: ${loginUrl}
             Register New User
           </Button>
 
-          {(isSuperAdmin || isAmAdmin) && (
+          {(isAmConsole || (isSuperAdmin && masterScopeFilter === 'am-distributors')) && (
           <button
             type="button"
             onClick={() => setActiveTab('retailers')}
@@ -553,7 +553,7 @@ Login URL: ${loginUrl}
           <span>Registered Customers &amp; Login History ({customerUsers.length})</span>
         </button>
 
-        {(isSuperAdmin || isAmAdmin) && (
+        {(isAmConsole || (isSuperAdmin && masterScopeFilter === 'am-distributors')) && (
           <button
             type="button"
             onClick={() => setActiveTab('retailers')}

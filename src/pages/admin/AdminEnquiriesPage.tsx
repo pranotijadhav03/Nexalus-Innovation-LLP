@@ -14,7 +14,14 @@ import {
 import { Enquiry, EnquiryStatus, AdminUser, BrandId, AmSupportTicket } from '../../types';
 import { db } from '../../firebase/config';
 import { collection, getDocs, updateDoc, doc, getDoc, setDoc } from 'firebase/firestore';
-import { CustomFormField, CustomFormKey } from '../../components/common/DynamicFormFields';
+import {
+  CustomFormField,
+  CustomFormKey,
+  BuiltInFieldConfig,
+  DEFAULT_FORM_CONFIGS,
+  readCachedFormConfig,
+  getScopedFormDocId
+} from '../../components/common/DynamicFormFields';
 import { Input, TextArea, Select } from '../../components/common/Input';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
@@ -33,6 +40,7 @@ import {
   Mail,
   MapPin,
   Calendar,
+  Pencil,
   UserCheck
 } from 'lucide-react';
 
@@ -69,21 +77,70 @@ export const AdminEnquiriesPage: React.FC = () => {
   const [supportTickets, setSupportTickets] = useState<AmSupportTicket[]>([]);
   const [isFormBuilderOpen, setIsFormBuilderOpen] = useState(false);
   const [selectedFormKey, setSelectedFormKey] = useState<CustomFormKey>('enquiry');
+  const [formTitleEdit, setFormTitleEdit] = useState('');
+  const [formSubtitleEdit, setFormSubtitleEdit] = useState('');
+  const [formSubmitLabelEdit, setFormSubmitLabelEdit] = useState('');
+  const [builtInFieldsEdit, setBuiltInFieldsEdit] = useState<BuiltInFieldConfig[]>([]);
   const [customFields, setCustomFields] = useState<CustomFormField[]>([]);
+  const [editingFieldId, setEditingFieldId] = useState<string | null>(null);
   const [newFieldLabel, setNewFieldLabel] = useState('');
+  const [newFieldPlaceholder, setNewFieldPlaceholder] = useState('');
   const [newFieldType, setNewFieldType] = useState<CustomFormField['type']>('text');
   const [newFieldOptions, setNewFieldOptions] = useState('');
   const [newFieldRequired, setNewFieldRequired] = useState(false);
   const [savingFormFields, setSavingFormFields] = useState(false);
 
+  const formCompanyScope =
+    effectiveConsole === 'am-distributors'
+      ? 'am-distributors'
+      : effectiveConsole === 'nexalus-innovations'
+      ? 'nexalus-innovations'
+      : 'nexalus-llp';
+  const scopedFormDocId = getScopedFormDocId(selectedFormKey, formCompanyScope);
+
   useEffect(() => {
-    if (!isFormBuilderOpen || !db) return;
-    getDoc(doc(db, 'custom_form_fields', selectedFormKey))
+    if (!isFormBuilderOpen) return;
+    setEditingFieldId(null);
+    setNewFieldLabel('');
+    setNewFieldPlaceholder('');
+    setNewFieldOptions('');
+    setNewFieldRequired(false);
+
+    const cached = readCachedFormConfig(selectedFormKey, formCompanyScope);
+    const def = DEFAULT_FORM_CONFIGS[selectedFormKey];
+    setFormTitleEdit(cached.formTitle ?? def.formTitle ?? '');
+    setFormSubtitleEdit(cached.formSubtitle ?? def.formSubtitle ?? '');
+    setFormSubmitLabelEdit(cached.submitButtonLabel ?? def.submitButtonLabel ?? '');
+    setBuiltInFieldsEdit(cached.builtInFields || def.builtInFields || []);
+    setCustomFields(cached.fields || []);
+
+    if (!db) return;
+    getDoc(doc(db, 'custom_form_fields', scopedFormDocId))
       .then(snap => {
-        setCustomFields(snap.exists() && Array.isArray(snap.data()?.fields) ? snap.data()!.fields : []);
+        if (snap.exists()) {
+          const data = snap.data() as any;
+          const next = {
+            formTitle: data.formTitle ?? def.formTitle ?? '',
+            formSubtitle: data.formSubtitle ?? def.formSubtitle ?? '',
+            submitButtonLabel: data.submitButtonLabel ?? def.submitButtonLabel ?? '',
+            builtInFields:
+              Array.isArray(data.builtInFields) && data.builtInFields.length > 0
+                ? data.builtInFields
+                : def.builtInFields || [],
+            fields: Array.isArray(data.fields) ? data.fields : []
+          };
+          setFormTitleEdit(next.formTitle);
+          setFormSubtitleEdit(next.formSubtitle);
+          setFormSubmitLabelEdit(next.submitButtonLabel);
+          setBuiltInFieldsEdit(next.builtInFields);
+          setCustomFields(next.fields);
+          try {
+            localStorage.setItem(`nexalus_custom_form_${scopedFormDocId}`, JSON.stringify(next));
+          } catch {}
+        }
       })
-      .catch(() => setCustomFields([]));
-  }, [isFormBuilderOpen, selectedFormKey]);
+      .catch(() => {});
+  }, [isFormBuilderOpen, selectedFormKey, formCompanyScope, scopedFormDocId]);
 
   useEffect(() => {
     if (effectiveConsole !== 'am-distributors' || !db) return;
@@ -895,20 +952,27 @@ export const AdminEnquiriesPage: React.FC = () => {
         </div>
       </Modal>
 
-      {/* Dynamic Form Fields Manager Modal */}
+      {/* Dynamic Form Editor & Fields Manager Modal */}
       <Modal
         isOpen={isFormBuilderOpen}
         onClose={() => setIsFormBuilderOpen(false)}
-        title="Manage Public Form Fields"
-        subtitle="Add, edit, or remove custom fields on Service, Enquiry/Quote, and Contact forms."
-        maxWidth="lg"
+        title={`Edit Public Form — ${
+          formCompanyScope === 'am-distributors'
+            ? 'A.M. Distributors'
+            : formCompanyScope === 'nexalus-innovations'
+            ? 'Nexalus Innovations'
+            : 'Nexalus LLP (Parent)'
+        }`}
+        subtitle="Changes apply strictly to this company's website and portal forms."
+        maxWidth="2xl"
       >
         <div className="space-y-4">
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {([
               { key: 'enquiry', label: 'Enquiry / Quote Form' },
               { key: 'service', label: 'Service Form' },
-              { key: 'contact', label: 'Contact Form' }
+              { key: 'contact', label: 'Contact Form' },
+              { key: 'support', label: 'Support Ticket Form' }
             ] as const).map(tab => (
               <button
                 key={tab.key}
@@ -925,13 +989,164 @@ export const AdminEnquiriesPage: React.FC = () => {
             ))}
           </div>
 
+          {/* Form Location Reference Banner */}
+          <div className="p-3 rounded-xl bg-indigo-50/80 border border-indigo-200/80 text-xs text-indigo-950 flex items-start gap-2.5">
+            <MapPin className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+            <div>
+              <span className="font-extrabold uppercase tracking-wider text-[10px] text-indigo-700 block">
+                Where This Form Appears
+              </span>
+              <p className="text-xs text-slate-700 mt-0.5 leading-relaxed">
+                {selectedFormKey === 'enquiry' && (
+                  <>
+                    <strong>Quote / Enquiry Popup Modal</strong> — opens when visitors click{' '}
+                    <strong>Request Wholesale Quote</strong>, <strong>Get a Quote</strong>,{' '}
+                    <strong>Request Proposal</strong>, or <strong>Enquire Now</strong> on Hero, Navbar, Who We Serve, and Product Cards across all 3 websites.
+                  </>
+                )}
+                {selectedFormKey === 'service' && (
+                  <>
+                    <strong>Services &amp; Solutions Pages</strong> — shown on Service Enquiry modals opened from{' '}
+                    <strong>Services Portfolio</strong> cards (<code>/services</code>, <code>/brands/nexalus-innovations/services</code>, <code>/brands/am-distributors/services</code>).
+                  </>
+                )}
+                {selectedFormKey === 'contact' && (
+                  <>
+                    <strong>Public Contact Pages</strong> — shown on the main Contact &amp; Depot Enquiry forms (<code>/contact</code>, <code>/brands/nexalus-innovations/contact</code>, <code>/brands/am-distributors/contact</code>).
+                  </>
+                )}
+                {selectedFormKey === 'support' && (
+                  <>
+                    <strong>Customer Portal → Support Tickets Modal</strong> — opens when logged-in customers click{' '}
+                    <strong>Create Support Ticket</strong> / <strong>New Ticket</strong> inside <code>/account</code>, <code>/brands/nexalus-innovations/account</code>, and <code>/brands/am-distributors/account</code>.
+                  </>
+                )}
+              </p>
+            </div>
+          </div>
+
+          {/* 1. Form Heading & Submit Button */}
           <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+            <div className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wider">
+              Form Header &amp; Submit Button
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Input
+                label="Custom Form Title (Optional)"
+                placeholder="Leave blank for default title"
+                value={formTitleEdit}
+                onChange={e => setFormTitleEdit(e.target.value)}
+              />
+              <Input
+                label="Submit Button Label"
+                placeholder="e.g. Submit Enquiry"
+                value={formSubmitLabelEdit}
+                onChange={e => setFormSubmitLabelEdit(e.target.value)}
+              />
+            </div>
+            <Input
+              label="Form Subtitle / Instruction (Optional)"
+              placeholder="Short helper text shown at the top of the form"
+              value={formSubtitleEdit}
+              onChange={e => setFormSubtitleEdit(e.target.value)}
+            />
+          </div>
+
+          {/* 2. Existing Built-In Fields Editor */}
+          {builtInFieldsEdit.length > 0 && (
+            <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-2.5">
+              <div className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wider">
+                Existing Form Fields (Edit Label, Placeholder, Required or Hide)
+              </div>
+              <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                {builtInFieldsEdit.map((bf, idx) => (
+                  <div key={bf.key} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center text-xs">
+                    <div className="sm:col-span-4">
+                      <input
+                        type="text"
+                        value={bf.label}
+                        onChange={e => {
+                          const val = e.target.value;
+                          setBuiltInFieldsEdit(prev => prev.map((x, i) => i === idx ? { ...x, label: val } : x));
+                        }}
+                        placeholder="Field label"
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-800"
+                      />
+                    </div>
+                    <div className="sm:col-span-4">
+                      <input
+                        type="text"
+                        value={bf.placeholder || ''}
+                        onChange={e => {
+                          const val = e.target.value;
+                          setBuiltInFieldsEdit(prev => prev.map((x, i) => i === idx ? { ...x, placeholder: val } : x));
+                        }}
+                        placeholder="Placeholder text"
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600"
+                      />
+                    </div>
+                    <label className="sm:col-span-2 flex items-center gap-1.5 font-semibold text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(bf.required)}
+                        onChange={e => {
+                          const checked = e.target.checked;
+                          setBuiltInFieldsEdit(prev => prev.map((x, i) => i === idx ? { ...x, required: checked } : x));
+                        }}
+                      />
+                      <span>Required</span>
+                    </label>
+                    <label className="sm:col-span-2 flex items-center gap-1.5 font-semibold text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={bf.visible !== false}
+                        onChange={e => {
+                          const checked = e.target.checked;
+                          setBuiltInFieldsEdit(prev => prev.map((x, i) => i === idx ? { ...x, visible: checked } : x));
+                        }}
+                      />
+                      <span>Visible</span>
+                    </label>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 3. Add / Edit Custom Field */}
+          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wider">
+                {editingFieldId ? 'Edit Custom Field' : 'Add Custom Field'}
+              </span>
+              {editingFieldId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingFieldId(null);
+                    setNewFieldLabel('');
+                    setNewFieldPlaceholder('');
+                    setNewFieldOptions('');
+                    setNewFieldRequired(false);
+                  }}
+                  className="text-[11px] font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
+                >
+                  Cancel Edit
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <Input
                 label="Field Label *"
-                placeholder="e.g. Monthly Ice Cream Volume (Litres)"
+                placeholder="e.g. Monthly Volume"
                 value={newFieldLabel}
                 onChange={e => setNewFieldLabel(e.target.value)}
+              />
+              <Input
+                label="Placeholder (Optional)"
+                placeholder="e.g. Enter quantity"
+                value={newFieldPlaceholder}
+                onChange={e => setNewFieldPlaceholder(e.target.value)}
               />
               <Select
                 label="Field Type"
@@ -967,46 +1182,76 @@ export const AdminEnquiriesPage: React.FC = () => {
                 size="sm"
                 onClick={() => {
                   if (!newFieldLabel.trim()) return;
-                  const next: CustomFormField = {
-                    id: 'fld_' + Date.now(),
+                  const built: CustomFormField = {
+                    id: editingFieldId || ('fld_' + Date.now()),
                     label: newFieldLabel.trim(),
                     type: newFieldType,
                     required: newFieldRequired,
+                    ...(newFieldPlaceholder.trim() ? { placeholder: newFieldPlaceholder.trim() } : {}),
                     ...(newFieldType === 'select'
                       ? { options: newFieldOptions.split(',').map(s => s.trim()).filter(Boolean) }
                       : {})
                   };
-                  setCustomFields(prev => [...prev, next]);
+                  if (editingFieldId) {
+                    setCustomFields(prev => prev.map(item => (item.id === editingFieldId ? built : item)));
+                    setEditingFieldId(null);
+                  } else {
+                    setCustomFields(prev => [...prev, built]);
+                  }
                   setNewFieldLabel('');
+                  setNewFieldPlaceholder('');
                   setNewFieldOptions('');
                   setNewFieldRequired(false);
                 }}
               >
-                + Add Field
+                {editingFieldId ? 'Update Field' : '+ Add Field'}
               </Button>
             </div>
           </div>
 
-          <div className="space-y-2 max-h-52 overflow-y-auto">
+          <div className="space-y-2 max-h-44 overflow-y-auto">
             {customFields.length === 0 ? (
-              <p className="text-xs text-slate-500 text-center py-4">No custom fields added for this form yet.</p>
+              <p className="text-xs text-slate-500 text-center py-3">No custom fields added for this form yet.</p>
             ) : (
               customFields.map(f => (
                 <div key={f.id} className="p-3 rounded-xl border border-slate-200 flex items-center justify-between gap-2 text-xs">
-                  <div>
+                  <div className="min-w-0">
                     <span className="font-bold text-slate-900">{f.label}</span>
                     <span className="ml-2 px-2 py-0.5 rounded bg-slate-100 text-slate-600 uppercase text-[10px] font-bold">
                       {f.type}
                     </span>
                     {f.required && <span className="ml-1 text-rose-600 font-bold">*Required</span>}
+                    {f.type === 'select' && f.options && f.options.length > 0 && (
+                      <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                        Options: {f.options.join(', ')}
+                      </div>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setCustomFields(prev => prev.filter(item => item.id !== f.id))}
-                    className="p-1 text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingFieldId(f.id);
+                        setNewFieldLabel(f.label);
+                        setNewFieldPlaceholder(f.placeholder || '');
+                        setNewFieldType(f.type);
+                        setNewFieldOptions((f.options || []).join(', '));
+                        setNewFieldRequired(Boolean(f.required));
+                      }}
+                      title="Edit field"
+                      className="p-1.5 text-slate-600 hover:text-blue-600 hover:bg-blue-50 rounded cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCustomFields(prev => prev.filter(item => item.id !== f.id))}
+                      title="Delete field"
+                      className="p-1.5 text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               ))
             )}
@@ -1022,13 +1267,24 @@ export const AdminEnquiriesPage: React.FC = () => {
               onClick={async () => {
                 setSavingFormFields(true);
                 try {
+                  const fullConfig = {
+                    formTitle: formTitleEdit.trim(),
+                    formSubtitle: formSubtitleEdit.trim(),
+                    submitButtonLabel: formSubmitLabelEdit.trim(),
+                    builtInFields: builtInFieldsEdit,
+                    fields: customFields,
+                    updatedAt: new Date().toISOString()
+                  };
+                  try {
+                    localStorage.setItem(`nexalus_custom_form_${scopedFormDocId}`, JSON.stringify(fullConfig));
+                  } catch {}
                   if (db) {
-                    await setDoc(doc(db, 'custom_form_fields', selectedFormKey), {
-                      fields: customFields,
-                      updatedAt: new Date().toISOString()
-                    });
+                    try {
+                      await setDoc(doc(db, 'custom_form_fields', scopedFormDocId), fullConfig);
+                    } catch {}
                   }
-                  success('Form Updated', `Saved ${customFields.length} custom field(s) for ${selectedFormKey} form.`);
+                  window.dispatchEvent(new CustomEvent('nexalus_data_update', { detail: { key: `custom_form_${scopedFormDocId}` } }));
+                  success('Form Updated', `Saved form settings & ${customFields.length} custom field(s) for ${selectedFormKey} form.`);
                   setIsFormBuilderOpen(false);
                 } catch (err: any) {
                   error('Error', err.message || 'Could not save form fields.');
@@ -1037,7 +1293,7 @@ export const AdminEnquiriesPage: React.FC = () => {
                 }
               }}
             >
-              {savingFormFields ? 'Saving...' : 'Save Form Fields'}
+              {savingFormFields ? 'Saving...' : 'Save Form Changes'}
             </Button>
           </div>
         </div>

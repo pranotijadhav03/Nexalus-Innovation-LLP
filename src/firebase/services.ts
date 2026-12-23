@@ -2585,9 +2585,15 @@ export async function updatePlanOrder(
         ]
       : existingHistory;
 
+  const shouldDeductStock =
+    ['confirmed', 'processing', 'dispatched', 'delivered', 'activated', 'converted'].includes(nextStatus) &&
+    !prevOrder.stockDeducted;
+  const shouldRestoreStock = nextStatus === 'cancelled' && Boolean(prevOrder.stockDeducted);
+
   const updated: PlanOrder = {
     ...prevOrder,
     ...updates,
+    ...(shouldDeductStock ? { stockDeducted: true } : shouldRestoreStock ? { stockDeducted: false } : {}),
     statusHistory: nextHistory,
     updatedAt: now
   };
@@ -2604,6 +2610,41 @@ export async function updatePlanOrder(
   orders[idx] = updated;
   setLocalItem(STORAGE_KEYS.PLAN_ORDERS, orders);
   window.dispatchEvent(new CustomEvent('nexalus_plan_orders_updated', { detail: orders }));
+
+  // Auto-deduct or restore Product Catalog stock on Order Confirmation / Cancellation (A.M. Distributors & Nexalus Innovations)
+  if (shouldDeductStock || shouldRestoreStock) {
+    try {
+      const catalogProducts = getCachedProducts();
+      const orderLineItems =
+        updated.items && updated.items.length > 0
+          ? updated.items.map(it => ({ id: it.planId, name: it.planName, qty: Number(it.quantity) || 1 }))
+          : [{ id: updated.planId, name: updated.planName, qty: Number(updated.quantity) || 1 }];
+
+      for (const line of orderLineItems) {
+        const matchedProd = catalogProducts.find(
+          p =>
+            (line.id && p.id === line.id) ||
+            (line.name && p.name.trim().toLowerCase() === line.name.trim().toLowerCase())
+        );
+        if (matchedProd && matchedProd.stockQuantity !== undefined) {
+          const delta = shouldDeductStock ? -line.qty : line.qty;
+          const nextQty = Math.max(0, matchedProd.stockQuantity + delta);
+          const nextAvail: Product['availability'] =
+            nextQty === 0
+              ? 'out_of_stock'
+              : matchedProd.availability === 'pre_order'
+              ? 'pre_order'
+              : 'in_stock';
+          await updateProduct(matchedProd.id, {
+            stockQuantity: nextQty,
+            availability: nextAvail
+          });
+        }
+      }
+    } catch (stockErr) {
+      console.warn('Auto stock adjustment error:', stockErr);
+    }
+  }
 
   // Sync status back to linked enquiry if this order was promoted from an enquiry
   if (updated.enquiryId && statusChanged) {
@@ -4638,6 +4679,8 @@ export async function updateCustomerProfile(
     deliveryAddress?: CustomerDeliveryAddress;
     companyScope?: CompanyScopeId;
     businessName?: string;
+    gstin?: string;
+    city?: string;
   }
 ): Promise<AdminUser | null> {
   const now = new Date().toISOString();

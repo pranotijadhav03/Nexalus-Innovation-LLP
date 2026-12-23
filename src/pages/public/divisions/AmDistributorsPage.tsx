@@ -24,7 +24,7 @@ import { TypewriterHeading } from '../../../components/common/TypewriterHeading'
 import { BlurZoomReveal } from '../../../components/common/BlurZoomReveal';
 import { ProjectGallerySection } from '../../../components/common/ProjectGallerySection';
 import { AreasCoveredSection } from '../../../components/common/AreasCoveredSection';
-import { subscribeToBanners, getBanners, getProducts, getCachedProducts, getCachedBanners } from '../../../firebase/services';
+import { subscribeToBanners, getBanners, getProducts, subscribeToProducts, getCachedProducts, getCachedBanners } from '../../../firebase/services';
 import { db } from '../../../firebase/config';
 import { collection, getDocs } from 'firebase/firestore';
 import { SiteBanner, Product } from '../../../types';
@@ -44,28 +44,109 @@ export const AmDistributorsPage: React.FC = () => {
     getCachedProducts('am-distributors')
   );
   const [distributedBrands, setDistributedBrands] = useState<Array<{ id: string; name: string; logoUrl?: string }>>([]);
+  const [customTestimonials, setCustomTestimonials] = useState<Array<{ quote: string; author: string; city: string; role: string }>>([]);
   const [testimonialIdx, setTestimonialIdx] = useState(0);
+  const [activeSegmentIdx, setActiveSegmentIdx] = useState(0);
+  const [isSegmentHovered, setIsSegmentHovered] = useState(false);
 
-  const testimonialsList = [
+  const WHO_WE_SERVE_SEGMENTS = [
+    {
+      num: '01',
+      title: 'Supermarkets & Kirana Stores',
+      tag: 'Freezer Support',
+      accent: 'from-teal-500 to-emerald-600',
+      badgeBg: 'bg-teal-50 text-teal-700 border-teal-200',
+      image: '/images/am-distributors/segment-supermarkets.webp',
+      desc: 'High-velocity impulse novelties, family packs, and scheduled weekly restocking with branded deep-freezer placement.'
+    },
+    {
+      num: '02',
+      title: 'Hotels & Restaurants (HoReCa)',
+      tag: '5L Bulk Tubs',
+      accent: 'from-sky-500 to-blue-600',
+      badgeBg: 'bg-sky-50 text-sky-700 border-sky-200',
+      image: '/images/am-distributors/segment-horeca.webp',
+      desc: 'Bulk 4L/5L scooping tubs, table butter, and pasteurized dairy delivered on punctual pre-service morning slots.'
+    },
+    {
+      num: '03',
+      title: 'Event Caterers & Banquets',
+      tag: 'Thermal Backup',
+      accent: 'from-amber-500 to-orange-600',
+      badgeBg: 'bg-amber-50 text-amber-700 border-amber-200',
+      image: '/images/am-distributors/segment-caterers.webp',
+      desc: 'High-volume wedding and corporate catering dispatches with insulated dry-ice/gel-pack thermal boxes.'
+    },
+    {
+      num: '04',
+      title: 'Ice Cream Parlors & Cafes',
+      tag: '-18°C Guaranteed',
+      accent: 'from-indigo-500 to-violet-600',
+      badgeBg: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+      image: '/images/am-distributors/segment-parlors.webp',
+      desc: 'Artisanal flavors, waffle cones, and dessert toppings held at strict -18°C to preserve scoop texture and overrun.'
+    }
+  ];
+
+  useEffect(() => {
+    if (isSegmentHovered) return;
+    const timer = setInterval(() => {
+      setActiveSegmentIdx(prev => (prev + 1) % 4);
+    }, 4500);
+    return () => clearInterval(timer);
+  }, [isSegmentHovered]);
+
+  const defaultTestimonials = [
     { quote: 'Morning route delivery arrives sharp before 9 AM. Zero melted stock even in peak summer.', author: 'Patel Supermart', city: 'Sangli', role: 'Retail Partner' },
     { quote: '5L scooping tubs and butter supply never runs out during weekend wedding catering.', author: 'Hotel Konkan Spice', city: 'Chiplun', role: 'HoReCa Client' },
     { quote: 'Freezer maintenance support and quick reorder portal saves us hours every week.', author: 'Scoop & Chill Parlor', city: 'Ratnagiri', role: 'Parlor Owner' }
   ];
+  const testimonialsList = customTestimonials.length > 0 ? customTestimonials : defaultTestimonials;
 
   useEffect(() => {
     const timer = setInterval(() => {
       setTestimonialIdx(prev => (prev + 1) % testimonialsList.length);
     }, 4500);
     return () => clearInterval(timer);
-  }, []);
+  }, [testimonialsList.length]);
 
   useEffect(() => {
-    if (!db) return;
-    getDocs(collection(db, 'am_brands'))
-      .then(snap => {
-        setDistributedBrands(snap.docs.map(d => ({ id: d.id, ...(d.data() as any) })));
-      })
-      .catch(() => {});
+    const loadBrandsAndTestimonials = () => {
+      try {
+        const cachedBrands = localStorage.getItem('nexalus_am_brands');
+        if (cachedBrands) setDistributedBrands(JSON.parse(cachedBrands));
+        const cachedTests = localStorage.getItem('nexalus_am_testimonials');
+        if (cachedTests) setCustomTestimonials(JSON.parse(cachedTests));
+      } catch {}
+
+      if (db) {
+        getDocs(collection(db, 'am_brands'))
+          .then(snap => {
+            const list = snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }));
+            if (list.length > 0) {
+              setDistributedBrands(list);
+              try { localStorage.setItem('nexalus_am_brands', JSON.stringify(list)); } catch {}
+            }
+          })
+          .catch(() => {});
+        getDocs(collection(db, 'am_testimonials'))
+          .then(snap => {
+            const list = snap.docs.map(d => d.data() as any);
+            if (list.length > 0) {
+              setCustomTestimonials(list);
+              try { localStorage.setItem('nexalus_am_testimonials', JSON.stringify(list)); } catch {}
+            }
+          })
+          .catch(() => {});
+      }
+    };
+    loadBrandsAndTestimonials();
+    const onCustomSync = (e: any) => {
+      const k = e.detail?.key;
+      if (k === 'am_brands' || k === 'am_testimonials') loadBrandsAndTestimonials();
+    };
+    window.addEventListener('nexalus_data_update', onCustomSync);
+    return () => window.removeEventListener('nexalus_data_update', onCustomSync);
   }, []);
   const [currentSlide, setCurrentSlide] = useState(0);
 
@@ -73,6 +154,12 @@ export const AmDistributorsPage: React.FC = () => {
     const unsub = subscribeToBanners((banners) => {
       const b = banners.find(ban => ban.id === 'ban-am' || ban.brandId === 'am-distributors');
       if (b) setHeroBanner(b);
+    }, 'am-distributors');
+
+    const unsubProducts = subscribeToProducts((prods) => {
+      if (prods && prods.length > 0) {
+        setDivisionProducts(prods);
+      }
     }, 'am-distributors');
 
     const refreshData = () => {
@@ -130,6 +217,7 @@ export const AmDistributorsPage: React.FC = () => {
     return () => {
       if (refreshTimer) clearTimeout(refreshTimer);
       unsub();
+      unsubProducts();
       window.removeEventListener('nexalus_data_update', handleUpdate);
     };
   }, []);
@@ -398,20 +486,24 @@ export const AmDistributorsPage: React.FC = () => {
 
             {/* CTA Buttons */}
             <div className="animate-hero-up flex flex-wrap items-center justify-center gap-4 pt-2 [animation-delay:320ms]">
-              <Button
-                variant="teal"
-                size="lg"
-                onClick={() => setIsQuoteModalOpen(true)}
-                icon={<ArrowRight className="w-4 h-4" />}
-                className="shadow-lg shadow-teal-500/25 hover:shadow-teal-500/40 font-bold transition-all hover:scale-[1.02]"
-              >
-                {activeSlide.primaryCta}
-              </Button>
-              <Link to={activeSlide.secondaryCtaLink || '/contact'}>
-                <Button variant="outline-white" size="lg" className="backdrop-blur-sm hover:bg-white/10 font-bold">
-                  {activeSlide.secondaryCta}
+              <Link to="/brands/am-distributors/account?tab=register&retailer=1">
+                <Button
+                  variant="teal"
+                  size="lg"
+                  icon={<ArrowRight className="w-4 h-4" />}
+                  className="shadow-lg shadow-teal-500/25 hover:shadow-teal-500/40 font-bold transition-all hover:scale-[1.02]"
+                >
+                  Become a Retailer
                 </Button>
               </Link>
+              <Button
+                variant="outline-white"
+                size="lg"
+                onClick={() => setIsQuoteModalOpen(true)}
+                className="backdrop-blur-sm hover:bg-white/10 font-bold"
+              >
+                Request Wholesale Quote
+              </Button>
             </div>
           </div>
         </div>
@@ -578,7 +670,7 @@ export const AmDistributorsPage: React.FC = () => {
                 size="md"
                 onClick={() => setIsQuoteModalOpen(true)}
               >
-                Inquire With Chiplun Logistics Desk
+                Need stock for your store? Get our latest wholesale price list.
               </Button>
             </div>
           </div>
@@ -595,7 +687,7 @@ export const AmDistributorsPage: React.FC = () => {
         </div>
       </section>
 
-      {/* WHO WE SERVE — Bento Segment Grid */}
+      {/* WHO WE SERVE — Professional Image Carousel */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-20 sm:pt-24">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
           <div>
@@ -610,52 +702,133 @@ export const AmDistributorsPage: React.FC = () => {
             Dedicated route slots, custom pack sizes, and deep-freezer support built for Konkan &amp; Western Maharashtra businesses.
           </p>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {[
-            {
-              title: 'Supermarkets & Kirana Stores',
-              tag: 'Freezer Support',
-              accent: 'from-teal-500 to-emerald-600',
-              bg: 'bg-teal-50/50 border-teal-200/80',
-              desc: 'High-velocity impulse novelties, family packs, and scheduled weekly restocking with branded deep-freezer placement.'
-            },
-            {
-              title: 'Hotels & Restaurants (HoReCa)',
-              tag: '5L Bulk Tubs',
-              accent: 'from-sky-500 to-blue-600',
-              bg: 'bg-sky-50/50 border-sky-200/80',
-              desc: 'Bulk 4L/5L scooping tubs, table butter, and pasteurized dairy delivered on punctual pre-service morning slots.'
-            },
-            {
-              title: 'Event Caterers & Banquets',
-              tag: 'Thermal Backup',
-              accent: 'from-amber-500 to-orange-600',
-              bg: 'bg-amber-50/50 border-amber-200/80',
-              desc: 'High-volume wedding and corporate catering dispatches with insulated dry-ice/gel-pack thermal boxes.'
-            },
-            {
-              title: 'Ice Cream Parlors & Cafes',
-              tag: '-18°C Guaranteed',
-              accent: 'from-indigo-500 to-violet-600',
-              bg: 'bg-indigo-50/50 border-indigo-200/80',
-              desc: 'Artisanal flavors, waffle cones, and dessert toppings held at strict -18°C to preserve scoop texture and overrun.'
-            }
-          ].map((seg, i) => (
-            <div key={i} className={`p-6 rounded-3xl border ${seg.bg} flex items-start gap-4 hover:-translate-y-0.5 transition-all`}>
-              <div className={`w-11 h-11 rounded-2xl bg-gradient-to-br ${seg.accent} text-white font-black text-sm flex items-center justify-center shrink-0 shadow-sm`}>
-                0{i + 1}
-              </div>
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="font-black text-slate-900 text-base">{seg.title}</h3>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-slate-700 border border-slate-200">
-                    {seg.tag}
-                  </span>
+
+        <div
+          className="rounded-3xl border border-slate-200 bg-white shadow-xl shadow-slate-200/50 overflow-hidden"
+          onMouseEnter={() => setIsSegmentHovered(true)}
+          onMouseLeave={() => setIsSegmentHovered(false)}
+        >
+          {(() => {
+            const activeSeg = WHO_WE_SERVE_SEGMENTS[activeSegmentIdx] || WHO_WE_SERVE_SEGMENTS[0];
+            return (
+              <div className="grid grid-cols-1 lg:grid-cols-12">
+                {/* Left: High-Res Visual Slide */}
+                <div className="lg:col-span-7 relative h-72 sm:h-96 lg:h-[420px] bg-slate-900 overflow-hidden">
+                  <img
+                    key={activeSeg.image}
+                    src={activeSeg.image}
+                    alt={activeSeg.title}
+                    className="w-full h-full object-cover transition-transform duration-700 hover:scale-105"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/15 to-transparent" />
+
+                  <div className="absolute top-4 left-4 flex items-center gap-2">
+                    <span className={`px-3 py-1.5 rounded-xl bg-gradient-to-br ${activeSeg.accent} text-white font-black text-xs shadow-lg`}>
+                      {activeSeg.num} / 04
+                    </span>
+                    <span className="px-3 py-1.5 rounded-xl bg-white/95 backdrop-blur-sm text-slate-900 font-bold text-xs shadow-md">
+                      {activeSeg.tag}
+                    </span>
+                  </div>
+
+                  {/* Carousel Prev / Next Controls */}
+                  <div className="absolute bottom-4 right-4 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setActiveSegmentIdx(prev => (prev - 1 + WHO_WE_SERVE_SEGMENTS.length) % WHO_WE_SERVE_SEGMENTS.length)}
+                      aria-label="Previous segment"
+                      className="w-10 h-10 rounded-full bg-white/90 hover:bg-white text-slate-900 flex items-center justify-center shadow-lg transition-all cursor-pointer"
+                    >
+                      <ChevronLeft className="w-5 h-5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveSegmentIdx(prev => (prev + 1) % WHO_WE_SERVE_SEGMENTS.length)}
+                      aria-label="Next segment"
+                      className="w-10 h-10 rounded-full bg-white/90 hover:bg-white text-slate-900 flex items-center justify-center shadow-lg transition-all cursor-pointer"
+                    >
+                      <ChevronRight className="w-5 h-5" />
+                    </button>
+                  </div>
                 </div>
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">{seg.desc}</p>
+
+                {/* Right: Segment Details & Selector */}
+                <div className="lg:col-span-5 p-6 sm:p-8 flex flex-col justify-between bg-gradient-to-br from-white to-slate-50/70">
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider border ${activeSeg.badgeBg}`}>
+                        {activeSeg.tag}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {WHO_WE_SERVE_SEGMENTS.map((s, idx) => (
+                          <button
+                            key={s.num}
+                            type="button"
+                            onClick={() => setActiveSegmentIdx(idx)}
+                            aria-label={`Select ${s.title}`}
+                            className={`h-2 rounded-full transition-all cursor-pointer ${
+                              idx === activeSegmentIdx ? 'w-6 bg-teal-600' : 'w-2 bg-slate-300 hover:bg-slate-400'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </div>
+
+                    <h3 className="text-2xl font-black text-slate-900 leading-tight">
+                      {activeSeg.title}
+                    </h3>
+                    <p className="text-sm text-slate-600 leading-relaxed">
+                      {activeSeg.desc}
+                    </p>
+
+                    <div className="pt-2 flex flex-wrap gap-3">
+                      <Button
+                        variant="teal"
+                        size="md"
+                        icon={<ArrowRight className="w-4 h-4" />}
+                        onClick={() => setIsQuoteModalOpen(true)}
+                      >
+                        Request Wholesale Quote
+                      </Button>
+                      <Link to="/brands/am-distributors/products">
+                        <Button variant="outline" size="md">
+                          View Catalog
+                        </Button>
+                      </Link>
+                    </div>
+                  </div>
+
+                  {/* Quick 4-Segment Selector Tabs */}
+                  <div className="grid grid-cols-2 gap-2 pt-6 mt-6 border-t border-slate-200/80">
+                    {WHO_WE_SERVE_SEGMENTS.map((seg, idx) => {
+                      const isActive = idx === activeSegmentIdx;
+                      return (
+                        <button
+                          key={seg.num}
+                          type="button"
+                          onClick={() => setActiveSegmentIdx(idx)}
+                          className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2.5 ${
+                            isActive
+                              ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                              : 'bg-white text-slate-700 border-slate-200 hover:border-teal-300 hover:bg-teal-50/40'
+                          }`}
+                        >
+                          <span className={`w-6 h-6 rounded-lg text-[10px] font-black flex items-center justify-center shrink-0 ${
+                            isActive ? 'bg-teal-500 text-white' : 'bg-slate-100 text-slate-600'
+                          }`}>
+                            {seg.num}
+                          </span>
+                          <span className="text-[11px] font-bold leading-tight line-clamp-2">
+                            {seg.title}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })()}
         </div>
       </section>
 

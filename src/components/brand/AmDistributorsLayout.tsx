@@ -399,6 +399,7 @@ export const AmDistributorsLayout: React.FC = () => {
             {/* Scoped Cart Button */}
             <Link
               to="/brands/am-distributors/account?section=my_cart"
+              onClick={() => window.dispatchEvent(new CustomEvent('am_open_retailer_cart_drawer'))}
               className="relative inline-flex items-center justify-center p-2 rounded-xl text-slate-700 hover:text-emerald-700 hover:bg-emerald-50 transition-colors cursor-pointer"
               title="Open My Cart"
             >
@@ -480,7 +481,10 @@ export const AmDistributorsLayout: React.FC = () => {
                         </Link>
                         <Link
                           to="/brands/am-distributors/account?section=my_cart"
-                          onClick={() => setIsProfileDropdownOpen(false)}
+                          onClick={() => {
+                            setIsProfileDropdownOpen(false);
+                            window.dispatchEvent(new CustomEvent('am_open_retailer_cart_drawer'));
+                          }}
                           className="w-full py-2 px-3 rounded-xl hover:bg-slate-50 text-slate-700 font-bold text-xs flex items-center justify-between transition-colors"
                         >
                           <div className="flex items-center gap-2 truncate">
@@ -592,7 +596,10 @@ export const AmDistributorsLayout: React.FC = () => {
                     </Link>
                     <Link
                       to="/brands/am-distributors/account?section=my_cart"
-                      onClick={() => setIsMobileMenuOpen(false)}
+                      onClick={() => {
+                        setIsMobileMenuOpen(false);
+                        window.dispatchEvent(new CustomEvent('am_open_retailer_cart_drawer'));
+                      }}
                       className="flex items-center justify-between px-4 py-2.5 rounded-xl bg-emerald-50 text-emerald-800 font-bold text-sm border border-emerald-200"
                     >
                       <div className="flex items-center gap-2">

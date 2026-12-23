@@ -581,8 +581,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ companyScope = 'corp
                 {displayedProducts.map((product) => {
                   const badge = getProductBadge(product);
                   const displayImage =
-                    (product.images && product.images.length > 0 ? product.images[0] : null) ||
-                    fallbackImage;
+                    product.images && product.images.length > 0 ? product.images[0] : '';
                   const cartItem = cartItems.find(i => i.planId === product.id);
                   const stockQty = product.stockQuantity !== undefined ? product.stockQuantity : 15;
                   const lowThresh = product.lowStockThreshold !== undefined ? product.lowStockThreshold : 5;
@@ -622,20 +621,22 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ companyScope = 'corp
                       </div>
 
                       {/* Product Image Box (Centered, white background, smooth zoom on hover) */}
-                      <div
-                        onClick={() => navigate(productDetailPrefix + product.id)}
-                        className="w-full h-44 sm:h-48 flex items-center justify-center p-3 my-1 bg-white cursor-pointer select-none overflow-hidden"
-                      >
-                        <img
-                          src={displayImage}
-                          alt={product.name}
-                          className="max-h-full max-w-full object-contain group-hover:scale-105 transition-transform duration-300"
-                          loading="lazy"
-                          onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).src = fallbackImage;
-                          }}
-                        />
-                      </div>
+                      {displayImage && (
+                        <div
+                          onClick={() => navigate(productDetailPrefix + product.id)}
+                          className="w-full h-44 sm:h-48 flex items-center justify-center p-3 my-1 bg-white cursor-pointer select-none overflow-hidden"
+                        >
+                          <img
+                            src={displayImage}
+                            alt={product.name}
+                            className="max-h-full max-w-full object-contain group-hover:scale-105 transition-transform duration-300"
+                            loading="lazy"
+                            onError={(e) => {
+                              (e.currentTarget as HTMLImageElement).style.display = 'none';
+                            }}
+                          />
+                        </div>
+                      )}
 
                       {/* Product Content */}
                       <div className="space-y-1.5 flex-1 flex flex-col justify-end pt-2">
@@ -682,41 +683,31 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ companyScope = 'corp
                         </div>
                       </div>
 
-                      {/* Bottom Action Row: Enquire Now Button + Add to Cart/Qty Stepper + Arrow Detail Button */}
+                      {/* Bottom Action Row: Add to Cart / Qty Stepper + Arrow Detail Button */}
                       <div className="mt-2.5 flex items-center gap-2">
-                        {/* Enquire Now Button (Navy #09223f) */}
-                        <button
-                          type="button"
-                          onClick={() => setActiveQuoteProduct(product)}
-                          className="flex-1 bg-[#09223f] hover:bg-blue-700 text-white font-bold text-xs sm:text-sm py-2 px-3 rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-xs active:scale-[0.98] whitespace-nowrap"
-                        >
-                          <span>Enquire Now</span>
-                        </button>
-
-                        {/* Add to Cart / Quantity Stepper Option */}
                         {cartItem ? (
                           <div
                             onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}
-                            className="inline-flex items-center rounded-xl border border-blue-300 bg-blue-50 text-blue-900 p-1 shadow-2xs gap-1.5 shrink-0"
+                            className="flex-1 inline-flex items-center justify-between rounded-xl border border-blue-300 bg-blue-50 text-blue-900 px-3 py-1.5 shadow-2xs gap-2"
                             title={`${cartItem.quantity || 1} in cart`}
                           >
                             <button
                               type="button"
                               onClick={(e) => handleDecreaseQty(e, cartItem, product)}
                               title="Decrease Quantity"
-                              className="w-6 h-6 rounded-md flex items-center justify-center font-bold text-xs hover:bg-white active:scale-90 transition-all cursor-pointer text-slate-700 hover:text-rose-600"
+                              className="w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs bg-white/80 hover:bg-white active:scale-90 transition-all cursor-pointer text-slate-700 hover:text-rose-600 shadow-2xs"
                             >
                               <Minus className="w-3.5 h-3.5" />
                             </button>
-                            <span className="text-xs font-black min-w-5 text-center px-0.5">
-                              {cartItem.quantity || 1}
+                            <span className="text-xs font-black text-center px-1">
+                              {cartItem.quantity || 1} in Cart
                             </span>
                             <button
                               type="button"
                               onClick={(e) => handleIncreaseQty(e, cartItem, product)}
                               title="Increase Quantity"
                               disabled={stockQty > 0 && (cartItem.quantity || 1) >= stockQty}
-                              className="w-6 h-6 rounded-md flex items-center justify-center font-bold text-xs hover:bg-white active:scale-90 transition-all cursor-pointer text-slate-700 hover:text-emerald-700 disabled:opacity-30 disabled:cursor-not-allowed"
+                              className="w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs bg-white/80 hover:bg-white active:scale-90 transition-all cursor-pointer text-slate-700 hover:text-emerald-700 shadow-2xs disabled:opacity-30 disabled:cursor-not-allowed"
                             >
                               <Plus className="w-3.5 h-3.5" />
                             </button>
@@ -726,10 +717,11 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ companyScope = 'corp
                             type="button"
                             onClick={(e) => handleAddToCart(e, product)}
                             disabled={isOutOfStock}
-                            title={isOutOfStock ? 'Out of Stock — Click Enquire Now for Pre-Order' : 'Add to Cart'}
-                            className="w-9 h-9 rounded-xl border border-slate-200 text-slate-700 hover:text-blue-600 hover:bg-blue-50 hover:border-blue-300 transition-all cursor-pointer flex items-center justify-center shrink-0 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-white disabled:hover:text-slate-700"
+                            title={isOutOfStock ? 'Out of Stock' : 'Add to Cart'}
+                            className="flex-1 bg-[#09223f] hover:bg-blue-700 text-white font-bold text-xs sm:text-sm py-2.5 px-3 rounded-xl flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs active:scale-[0.98] whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
                           >
                             <ShoppingCart className="w-4 h-4" />
+                            <span>{isOutOfStock ? 'Out of Stock' : 'Add to Cart'}</span>
                           </button>
                         )}
 

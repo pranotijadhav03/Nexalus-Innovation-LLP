@@ -28,6 +28,7 @@ export interface ProductCategory {
   name: string;
   slug: string;
   description?: string;
+  sourceNote?: string;
   itemCount?: number;
 }
 
@@ -42,13 +43,20 @@ export interface Product {
   categoryId: string;
   categoryName: string;
   description: string;
+  sourceNote?: string;
   specifications: Record<string, string>;
   images: string[];
   price?: number;
+  mrp?: number;
+  hsnCode?: string;
+  gstPercent?: number;
+  batchNo?: string;
+  mfgExpDate?: string;
   currency?: string;
   availability: 'in_stock' | 'out_of_stock' | 'pre_order' | 'contact_for_price';
   stockQuantity?: number;
   lowStockThreshold?: number;
+  storageLocation?: StorageLocationRef;
   featured: boolean;
   published: boolean;
   parentShowcase?: 'cctv' | 'fiber' | 'networking' | 'none';
@@ -151,6 +159,10 @@ export interface PlanOrder {
   assignedRouteName?: string;
   assignedVehicleId?: string;
   assignedVehicleNumber?: string;
+  assignedSalesPersonId?: string;
+  assignedSalesPersonName?: string;
+  assignedSalesPersonPhone?: string;
+  stockDeducted?: boolean;
   enquiryId?: string;
   createdAt: string;
   updatedAt: string;
@@ -468,6 +480,8 @@ export interface ServiceArea {
   pincode: string;
   status: 'fully_operational' | 'expanding_soon' | 'planned';
   notes?: string;
+  godowns?: AmGodownLocation[];
+  isDefaultBranch?: boolean;
   updatedAt: string;
 }
 
@@ -582,6 +596,48 @@ export interface AmVehicle {
   assignedRouteName?: string;
   status: 'active' | 'maintenance';
   createdAt: string;
+}
+
+export interface AmSalesPerson {
+  id: string;
+  name: string;
+  phone?: string;
+  assignedRouteId?: string;
+  assignedRouteName?: string;
+  status: 'active' | 'inactive';
+  createdAt: string;
+}
+
+export interface AmFridgeLocation {
+  id: string;
+  name: string;
+  temperature?: string;
+}
+
+export interface AmGodownLocation {
+  id: string;
+  name: string;
+  fridges: AmFridgeLocation[];
+}
+
+export interface AmAreaLocation {
+  id: string;
+  name: string;
+  godowns: AmGodownLocation[];
+}
+
+export interface AmCityStorage {
+  id: string;
+  city: string;
+  areas: AmAreaLocation[];
+  updatedAt: string;
+}
+
+export interface StorageLocationRef {
+  city: string;
+  area: string;
+  godown: string;
+  fridge: string;
 }
 
 export interface AmSupportTicket {
@@ -828,10 +884,17 @@ export interface PurchaseItem {
   productId?: string;
   itemName: string;
   sku?: string;
+  hsnCode?: string;
+  mrp?: number;
+  batchNo?: string;
+  mfgExpDate?: string;
   quantity: number;
+  unitLabel?: string;
   unitCost: number;
   taxPercent?: number;
   totalCost: number;
+  categoryName?: string;
+  storageLocation?: StorageLocationRef;
 }
 
 export interface PurchaseRecord {

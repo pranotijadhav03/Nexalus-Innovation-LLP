@@ -66,13 +66,32 @@ function getEffectiveSpeed(p: { speedNumeric?: number; speed?: string }): number
 export const PlansPricingPage: React.FC = () => {
   const { success, info } = useToast();
   const { isAuthenticated } = useAuth();
-  const [activeTab, setActiveTab] = useState<ProviderTab>('airtel');
   const [providers, setProviders] = useState<BroadbandProvider[]>(() => getCachedBroadbandProviders());
+  const [activeTab, setActiveTab] = useState<ProviderTab>(() => {
+    const cached = getCachedBroadbandProviders();
+    const order: ProviderTab[] = ['airtel', 'bsnl', 'railwire', 'one-broadband'];
+    return order.find(id => {
+      const p = cached.find((pr: any) => pr.id === id);
+      return p ? p.enabled !== false : true;
+    }) || 'one-broadband';
+  });
   const [broadbandPlans, setBroadbandPlans] = useState<BroadbandPlan[]>(() =>
     getCachedPublishedBroadbandPlans()
   );
   const [oneBroadbandPlans, setOneBroadbandPlans] = useState<InternetPlan[]>(() => getCachedInternetPlans());
   const [isLoading, setIsLoading] = useState(false);
+
+  useEffect(() => {
+    const isTabVisible = (id: ProviderTab) => {
+      const p = providers.find((pr: any) => pr.id === id);
+      return p ? p.enabled !== false : true;
+    };
+    if (!isTabVisible(activeTab)) {
+      const order: ProviderTab[] = ['airtel', 'bsnl', 'railwire', 'one-broadband'];
+      const next = order.find(isTabVisible) || 'one-broadband';
+      if (next !== activeTab) setActiveTab(next);
+    }
+  }, [providers, activeTab]);
   const [usingReferencePlans, setUsingReferencePlans] = useState(false);
 
   // Cart State
