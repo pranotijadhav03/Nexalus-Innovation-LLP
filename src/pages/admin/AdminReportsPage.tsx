@@ -83,7 +83,7 @@ export const AdminReportsPage: React.FC = () => {
   // Scope orders strictly to active department
   const scopedOrders = useMemo(() => {
     return orders.filter(order => {
-      if (order.status === 'cancelled') return false;
+      if (order.status === 'cancelled' || order.status === 'new') return false;
       const comp = (order.companyId || '').trim();
       const brand = (order.brandId || '').trim();
       const speedTxt = (order.speed || '').toLowerCase();
