@@ -15,7 +15,8 @@ import {
   clearPlanCart,
   updateCartItemQuantity,
   isCartItemBelongingToCompany,
-  submitEnquiry
+  submitEnquiry,
+  createAdminNotification
 } from '../../firebase/services';
 import { CartPlanItem } from '../../types';
 import { PlanOrderModal } from '../../components/common/PlanOrderModal';
@@ -1121,6 +1122,16 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
         sourcePage: `${window.location.pathname}#support-ticket`,
         productOrServiceName: fullSubject
       });
+
+      const customerLabel = currentUser?.displayName || [currentUser?.firstName, currentUser?.lastName].filter(Boolean).join(' ') || 'Customer';
+      await createAdminNotification({
+        type: 'support_ticket',
+        title: `New Support Ticket (${companyMeta.shortName})`,
+        message: `${customerLabel} raised #${newTicketId}: ${fullSubject}`,
+        orderId: newTicketId,
+        companyId: effectiveScope === 'am-distributors' ? 'am-distributors' : effectiveScope === 'nexalus-innovations' ? 'nexalus-innovations' : 'nexalus-llp',
+        brandId: effectiveScope === 'am-distributors' ? 'am-distributors' : effectiveScope === 'nexalus-innovations' ? 'nexalus-innovations' : 'nexalus'
+      }).catch(() => {});
 
       const newTicket = {
         id: newTicketId,

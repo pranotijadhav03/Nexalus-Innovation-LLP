@@ -2657,6 +2657,7 @@ export async function recordPlanOrderPayment(
     reference?: string;
     notes?: string;
     collectionDate?: string;
+    paymentType?: 'full' | 'partial';
   },
   adminUser: {
     uid: string;
@@ -2670,7 +2671,7 @@ export async function recordPlanOrderPayment(
     return { success: false, order: null, receiptNumber: '' };
   }
 
-  // Idempotency: Prevent duplicate payment recording and duplicate receipt creation
+  // Idempotency: Prevent duplicate payment recording if already fully paid
   if (existing.paymentStatus === 'paid' && existing.receiptNumber) {
     return { success: true, order: existing, receiptNumber: existing.receiptNumber };
   }
@@ -2684,6 +2685,19 @@ export async function recordPlanOrderPayment(
     ? (paymentData.collectionDate.includes('T') ? paymentData.collectionDate : `${paymentData.collectionDate}T${now.slice(11)}`)
     : now;
 
+  const orderTotal = typeof existing.price === 'number'
+    ? existing.price
+    : parseFloat(String(existing.price).replace(/[^0-9.]/g, '')) || 0;
+  const previouslyPaid = Number(existing.paidAmount) || 0;
+  const modeType: 'full' | 'partial' =
+    paymentData.paymentType || (previouslyPaid + paymentData.amount >= orderTotal - 0.01 ? 'full' : 'partial');
+  const newPaidAmount =
+    modeType === 'full'
+      ? Math.max(orderTotal, Number((previouslyPaid + paymentData.amount).toFixed(2)))
+      : Number((previouslyPaid + paymentData.amount).toFixed(2));
+  const isFullyPaid = modeType === 'full' || (orderTotal > 0 && newPaidAmount >= orderTotal - 0.01);
+  const newBalanceDue = isFullyPaid ? 0 : Math.max(0, Number((orderTotal - newPaidAmount).toFixed(2)));
+
   const paymentDetails: PlanOrderPaymentDetails = {
     collectedAt: collectedAtDate,
     collectedBy: {
@@ -2692,14 +2706,28 @@ export async function recordPlanOrderPayment(
       name: adminUser.name || adminUser.email.split('@')[0]
     },
     method: paymentData.method,
-    amount: paymentData.amount,
+    amount: newPaidAmount,
     reference: paymentData.reference?.trim() || undefined,
     receiptNumber,
     notes: paymentData.notes?.trim() || undefined
   };
 
+  const historyEntry = {
+    id: `pay-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    amount: paymentData.amount,
+    method: paymentData.method,
+    ...(paymentData.reference?.trim() ? { reference: paymentData.reference.trim() } : {}),
+    ...(paymentData.notes?.trim() ? { notes: paymentData.notes.trim() } : {}),
+    collectedAt: collectedAtDate,
+    collectedBy: adminUser.name || adminUser.email.split('@')[0],
+    paymentType: isFullyPaid ? ('full' as const) : ('partial' as const)
+  };
+
   const updated = await updatePlanOrder(orderId, {
-    paymentStatus: 'paid',
+    paymentStatus: isFullyPaid ? 'paid' : 'partial',
+    paidAmount: newPaidAmount,
+    balanceDue: newBalanceDue,
+    paymentHistory: [...(existing.paymentHistory || []), historyEntry],
     status: existing.status === 'new' ? 'confirmed' : existing.status,
     paymentDetails,
     receiptNumber
@@ -2873,6 +2901,46 @@ export function subscribeToAdminNotifications(callback: (notifications: AdminNot
     if (unsubFirestore) unsubFirestore();
     window.removeEventListener('nexalus_admin_notifications_updated', handleCustomEvent);
   };
+}
+
+export async function createAdminNotification(input: {
+  type: AdminNotification['type'];
+  title: string;
+  message: string;
+  orderId: string;
+  companyId?: string;
+  brandId?: string;
+}): Promise<void> {
+  const notifId = 'notif-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6);
+  const now = new Date().toISOString();
+  const adminNotif: AdminNotification = {
+    id: notifId,
+    type: input.type,
+    title: input.title,
+    message: input.message,
+    orderId: input.orderId,
+    companyId: input.companyId || resolveNotificationCompany({
+      companyId: input.companyId,
+      brandId: input.brandId,
+      title: input.title,
+      message: input.message
+    }),
+    brandId: input.brandId,
+    read: false,
+    createdAt: now
+  };
+
+  if (isFirebaseConfigured && db) {
+    try {
+      await withTimeout(setDoc(doc(db, 'admin_notifications', notifId), adminNotif), 4000);
+    } catch (e) {
+      console.warn('Firestore admin notification error:', e);
+    }
+  }
+
+  const existingNotifs = getLocalItem<AdminNotification[]>(STORAGE_KEYS.ADMIN_NOTIFICATIONS, []);
+  setLocalItem(STORAGE_KEYS.ADMIN_NOTIFICATIONS, [adminNotif, ...existingNotifs]);
+  window.dispatchEvent(new CustomEvent('nexalus_admin_notifications_updated', { detail: [adminNotif, ...existingNotifs] }));
 }
 
 export async function markAdminNotificationRead(notificationId: string): Promise<void> {
@@ -3278,7 +3346,11 @@ export function subscribeToServiceAreas(callback: (areas: ServiceArea[]) => void
         } else {
           callback(mergeWithInitialServiceAreas([]));
         }
-      }, (err) => console.warn('Service areas subscription error:', err));
+      }, (err: any) => {
+        if (err?.code !== 'permission-denied') {
+          console.warn('Service areas subscription error:', err);
+        }
+      });
       return unsubscribe;
     } catch (e) {
       console.warn('Could not attach Firestore onSnapshot for service_areas:', e);

@@ -41,7 +41,9 @@ import {
   MapPin,
   Calendar,
   Pencil,
-  UserCheck
+  UserCheck,
+  MessageSquare,
+  Send
 } from 'lucide-react';
 
 function enquiryWebsite(enquiry: Enquiry) {
@@ -56,7 +58,7 @@ function enquiryWebsite(enquiry: Enquiry) {
 }
 
 export const AdminEnquiriesPage: React.FC = () => {
-  const { isInnovationsAdmin, isAmAdmin, canManageBrand } = useAuth();
+  const { currentUser, isInnovationsAdmin, isAmAdmin, canManageBrand } = useAuth();
   const outletCtx = useOutletContext<{ activeConsole?: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -75,6 +77,9 @@ export const AdminEnquiriesPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState<'all' | 'order' | 'enquiry'>('all');
   const [supportTickets, setSupportTickets] = useState<AmSupportTicket[]>([]);
+  const [selectedSupportTicket, setSelectedSupportTicket] = useState<AmSupportTicket | null>(null);
+  const [adminTicketReply, setAdminTicketReply] = useState('');
+  const [sendingTicketReply, setSendingTicketReply] = useState(false);
   const [isFormBuilderOpen, setIsFormBuilderOpen] = useState(false);
   const [selectedFormKey, setSelectedFormKey] = useState<CustomFormKey>('enquiry');
   const [formTitleEdit, setFormTitleEdit] = useState('');
@@ -306,7 +311,11 @@ export const AdminEnquiriesPage: React.FC = () => {
   const orderCount = scopedEnquiries.filter(e => e.enquiryType === 'order').length;
   const query = search.trim().toLowerCase();
   const filtered = scopedEnquiries.filter(e => {
-    if (statusFilter !== 'all' && e.status !== statusFilter) return false;
+    if (statusFilter === 'in_progress_fulfilled') {
+      if (!['in_progress', 'converted', 'closed'].includes(e.status)) return false;
+    } else if (statusFilter !== 'all' && e.status !== statusFilter) {
+      return false;
+    }
     if (typeFilter === 'order' && e.enquiryType !== 'order') return false;
     if (typeFilter === 'enquiry' && e.enquiryType === 'order') return false;
     return [e.id, e.customerName, e.phone, e.email, e.websiteName, e.sourcePage, e.productOrServiceName, e.location, e.pincode]
@@ -335,11 +344,17 @@ export const AdminEnquiriesPage: React.FC = () => {
         </Button>
       </div>
 
-      {/* WEBSITE SELECTOR CARDS (Scoped strictly by active workspace) */}
+      {/* WEBSITE SELECTOR CARDS (Clickable Status Filter References) */}
       {effectiveConsole === 'am-distributors' ? (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="p-4 rounded-2xl border border-teal-200 bg-teal-50/70 text-slate-800 shadow-xs flex flex-col justify-between">
-            <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setStatusFilter('all')}
+            className={`p-4 rounded-2xl border bg-teal-50/70 text-slate-800 flex flex-col justify-between text-left cursor-pointer transition-all hover:shadow-md ${
+              statusFilter === 'all' ? 'border-teal-600 ring-2 ring-teal-500/25 shadow-sm' : 'border-teal-200 shadow-xs'
+            }`}
+          >
+            <div className="flex items-center justify-between w-full">
               <span className="text-xs font-bold uppercase tracking-wider text-teal-800">Chiplun Depot Inquiries</span>
               <span className="text-xs font-black px-2 py-0.5 rounded-full bg-teal-600 text-white">
                 {scopedEnquiries.length}
@@ -349,10 +364,16 @@ export const AdminEnquiriesPage: React.FC = () => {
               <div className="font-black text-sm">A.M. Distributors Chiplun</div>
               <div className="text-[11px] mt-0.5 text-teal-700">Mineral Water, Ice Cream &amp; Dairy Orders</div>
             </div>
-          </div>
+          </button>
 
-          <div className="p-4 rounded-2xl border border-amber-200 bg-amber-50/70 text-slate-800 shadow-xs flex flex-col justify-between">
-            <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setStatusFilter(statusFilter === 'new' ? 'all' : 'new')}
+            className={`p-4 rounded-2xl border bg-amber-50/70 text-slate-800 flex flex-col justify-between text-left cursor-pointer transition-all hover:shadow-md ${
+              statusFilter === 'new' ? 'border-amber-600 ring-2 ring-amber-500/25 shadow-sm' : 'border-amber-200 shadow-xs'
+            }`}
+          >
+            <div className="flex items-center justify-between w-full">
               <span className="text-xs font-bold uppercase tracking-wider text-amber-800">Pending / New Requests</span>
               <span className="text-xs font-black px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 font-bold">
                 {scopedEnquiries.filter(e => e.status === 'new').length}
@@ -362,10 +383,16 @@ export const AdminEnquiriesPage: React.FC = () => {
               <div className="font-black text-sm">Awaiting Dispatch Team</div>
               <div className="text-[11px] mt-0.5 text-amber-700">Unanswered inquiries &amp; route quotes</div>
             </div>
-          </div>
+          </button>
 
-          <div className="p-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 text-slate-800 shadow-xs flex flex-col justify-between">
-            <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setStatusFilter(statusFilter === 'in_progress_fulfilled' ? 'all' : 'in_progress_fulfilled')}
+            className={`p-4 rounded-2xl border bg-emerald-50/70 text-slate-800 flex flex-col justify-between text-left cursor-pointer transition-all hover:shadow-md ${
+              statusFilter === 'in_progress_fulfilled' ? 'border-emerald-600 ring-2 ring-emerald-500/25 shadow-sm' : 'border-emerald-200 shadow-xs'
+            }`}
+          >
+            <div className="flex items-center justify-between w-full">
               <span className="text-xs font-bold uppercase tracking-wider text-emerald-800">In Progress &amp; Fulfilled</span>
               <span className="text-xs font-black px-2 py-0.5 rounded-full bg-emerald-600 text-white">
                 {scopedEnquiries.filter(e => ['in_progress', 'converted', 'closed'].includes(e.status)).length}
@@ -375,12 +402,18 @@ export const AdminEnquiriesPage: React.FC = () => {
               <div className="font-black text-sm">Active Deliveries</div>
               <div className="text-[11px] mt-0.5 text-emerald-700">Scheduled wholesale drops</div>
             </div>
-          </div>
+          </button>
         </div>
       ) : effectiveConsole === 'nexalus-innovations' ? (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="p-4 rounded-2xl border border-indigo-200 bg-indigo-50/70 text-slate-800 shadow-xs flex flex-col justify-between">
-            <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setStatusFilter('all')}
+            className={`p-4 rounded-2xl border bg-indigo-50/70 text-slate-800 flex flex-col justify-between text-left cursor-pointer transition-all hover:shadow-md ${
+              statusFilter === 'all' ? 'border-indigo-600 ring-2 ring-indigo-500/25 shadow-sm' : 'border-indigo-200 shadow-xs'
+            }`}
+          >
+            <div className="flex items-center justify-between w-full">
               <span className="text-xs font-bold uppercase tracking-wider text-indigo-800">Tech &amp; Security Inquiries</span>
               <span className="text-xs font-black px-2 py-0.5 rounded-full bg-indigo-600 text-white">
                 {scopedEnquiries.length}
@@ -390,10 +423,16 @@ export const AdminEnquiriesPage: React.FC = () => {
               <div className="font-black text-sm">Nexalus Innovations</div>
               <div className="text-[11px] mt-0.5 text-indigo-700">CCTV, Optical Fiber &amp; Switches</div>
             </div>
-          </div>
+          </button>
 
-          <div className="p-4 rounded-2xl border border-amber-200 bg-amber-50/70 text-slate-800 shadow-xs flex flex-col justify-between">
-            <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setStatusFilter(statusFilter === 'new' ? 'all' : 'new')}
+            className={`p-4 rounded-2xl border bg-amber-50/70 text-slate-800 flex flex-col justify-between text-left cursor-pointer transition-all hover:shadow-md ${
+              statusFilter === 'new' ? 'border-amber-600 ring-2 ring-amber-500/25 shadow-sm' : 'border-amber-200 shadow-xs'
+            }`}
+          >
+            <div className="flex items-center justify-between w-full">
               <span className="text-xs font-bold uppercase tracking-wider text-amber-800">New Site Requests</span>
               <span className="text-xs font-black px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 font-bold">
                 {scopedEnquiries.filter(e => e.status === 'new').length}
@@ -403,10 +442,16 @@ export const AdminEnquiriesPage: React.FC = () => {
               <div className="font-black text-sm">Unassigned Proposals</div>
               <div className="text-[11px] mt-0.5 text-amber-700">Pending engineer allocation</div>
             </div>
-          </div>
+          </button>
 
-          <div className="p-4 rounded-2xl border border-blue-200 bg-blue-50/70 text-slate-800 shadow-xs flex flex-col justify-between">
-            <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setStatusFilter(statusFilter === 'in_progress' ? 'all' : 'in_progress')}
+            className={`p-4 rounded-2xl border bg-blue-50/70 text-slate-800 flex flex-col justify-between text-left cursor-pointer transition-all hover:shadow-md ${
+              statusFilter === 'in_progress' ? 'border-blue-600 ring-2 ring-blue-500/25 shadow-sm' : 'border-blue-200 shadow-xs'
+            }`}
+          >
+            <div className="flex items-center justify-between w-full">
               <span className="text-xs font-bold uppercase tracking-wider text-blue-800">Active AMC &amp; Circuits</span>
               <span className="text-xs font-black px-2 py-0.5 rounded-full bg-blue-600 text-white">
                 {scopedEnquiries.filter(e => e.status === 'in_progress').length}
@@ -416,7 +461,7 @@ export const AdminEnquiriesPage: React.FC = () => {
               <div className="font-black text-sm">Field Installations</div>
               <div className="text-[11px] mt-0.5 text-blue-700">Active engineering tickets</div>
             </div>
-          </div>
+          </button>
         </div>
       ) : null}
 
@@ -439,27 +484,76 @@ export const AdminEnquiriesPage: React.FC = () => {
                     <th className="px-4 py-3">Retailer / Business</th>
                     <th className="px-4 py-3">Issue Type</th>
                     <th className="px-4 py-3">Description</th>
-                    <th className="px-4 py-3">Raised On</th>
+                    <th className="px-4 py-3">Raised &amp; Resolved Timestamps</th>
+                    <th className="px-4 py-3">Chat &amp; Log</th>
                     <th className="px-4 py-3 text-right">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {supportTickets.map(t => (
-                    <tr key={t.id} className="hover:bg-slate-50">
+                    <tr
+                      key={t.id}
+                      onClick={() => setSelectedSupportTicket(t)}
+                      className="hover:bg-slate-50 cursor-pointer"
+                    >
                       <td className="px-4 py-3 font-bold text-slate-900">{t.businessName}</td>
-                      <td className="px-4 py-3 capitalize font-semibold text-slate-700">{t.type.replace('_', ' ')}</td>
+                      <td className="px-4 py-3 capitalize font-semibold text-slate-700">
+                        {t.type === 'custom' ? (t.customIssueType || 'Custom Issue') : t.type.replace('_', ' ')}
+                      </td>
                       <td className="px-4 py-3 text-slate-600 max-w-md">{t.description}</td>
-                      <td className="px-4 py-3 text-slate-500">{new Date(t.createdAt).toLocaleDateString()}</td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="px-4 py-3 text-slate-500">
+                        <div>{new Date(t.createdAt).toLocaleString('en-IN')}</div>
+                        {t.resolvedAt && (
+                          <div className="text-[10px] font-semibold text-emerald-700 mt-0.5">
+                            Resolved: {new Date(t.resolvedAt).toLocaleString('en-IN')}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedSupportTicket(t)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-bold text-[11px] cursor-pointer"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5 text-sky-600" />
+                          <span>Chat ({t.messages?.length || 0})</span>
+                        </button>
+                      </td>
+                      <td className="px-4 py-3 text-right" onClick={e => e.stopPropagation()}>
                         <select
                           value={t.status}
                           onChange={async (e) => {
                             const nextStatus = e.target.value as AmSupportTicket['status'];
+                            const now = new Date().toISOString();
+                            const actor = currentUser?.displayName || currentUser?.email || 'Admin';
+                            const nextHistory = [
+                              ...(t.statusHistory || [{ status: t.status, timestamp: t.createdAt, by: t.businessName }]),
+                              { status: nextStatus, timestamp: now, by: actor }
+                            ];
+                            const nextResolvedAt = nextStatus === 'resolved' ? now : '';
                             try {
                               if (db) {
-                                await updateDoc(doc(db, 'am_support_tickets', t.id), { status: nextStatus });
+                                await updateDoc(doc(db, 'am_support_tickets', t.id), {
+                                  status: nextStatus,
+                                  updatedAt: now,
+                                  resolvedAt: nextResolvedAt,
+                                  retailerUnread: true,
+                                  statusHistory: nextHistory
+                                });
                               }
-                              setSupportTickets(prev => prev.map(item => item.id === t.id ? { ...item, status: nextStatus } : item));
+                              setSupportTickets(prev =>
+                                prev.map(item =>
+                                  item.id === t.id
+                                    ? {
+                                        ...item,
+                                        status: nextStatus,
+                                        updatedAt: now,
+                                        resolvedAt: nextResolvedAt || undefined,
+                                        statusHistory: nextHistory
+                                      }
+                                    : item
+                                )
+                              );
                               success('Ticket Updated', `Ticket marked as ${nextStatus.replace('_', ' ')}.`);
                             } catch (err: any) {
                               error('Error', err.message || 'Could not update ticket status.');
@@ -515,6 +609,7 @@ export const AdminEnquiriesPage: React.FC = () => {
           >
             <option value="all">All Statuses ({filtered.length})</option>
             <option value="new">New (Uncontacted)</option>
+            <option value="in_progress_fulfilled">In Progress &amp; Fulfilled</option>
             <option value="contacted">Contacted</option>
             <option value="in_progress">In Progress</option>
             <option value="quotation_sent">Quotation Sent</option>
@@ -742,6 +837,185 @@ export const AdminEnquiriesPage: React.FC = () => {
           </table>
         </div>
       </div>
+
+      {/* Support Ticket Details, Status Log & Chat Modal */}
+      <Modal
+        isOpen={!!selectedSupportTicket}
+        onClose={() => {
+          setSelectedSupportTicket(null);
+          setAdminTicketReply('');
+        }}
+        title={`Support Ticket — ${selectedSupportTicket?.businessName || ''}`}
+        subtitle={selectedSupportTicket ? `Issue: ${selectedSupportTicket.type === 'custom' ? (selectedSupportTicket.customIssueType || 'Custom Issue') : selectedSupportTicket.type.replace('_', ' ')}` : ''}
+        maxWidth="2xl"
+      >
+        {selectedSupportTicket && (
+          <div className="space-y-5">
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-slate-700 uppercase">
+                  {selectedSupportTicket.type === 'custom'
+                    ? (selectedSupportTicket.customIssueType || 'Custom Issue')
+                    : selectedSupportTicket.type.replace('_', ' ')}
+                </span>
+                <select
+                  value={selectedSupportTicket.status}
+                  onChange={async (e) => {
+                    const nextStatus = e.target.value as AmSupportTicket['status'];
+                    const now = new Date().toISOString();
+                    const actor = currentUser?.displayName || currentUser?.email || 'Admin';
+                    const nextHistory = [
+                      ...(selectedSupportTicket.statusHistory || [
+                        { status: selectedSupportTicket.status, timestamp: selectedSupportTicket.createdAt, by: selectedSupportTicket.businessName }
+                      ]),
+                      { status: nextStatus, timestamp: now, by: actor }
+                    ];
+                    const nextResolvedAt = nextStatus === 'resolved' ? now : '';
+                    try {
+                      if (db) {
+                        await updateDoc(doc(db, 'am_support_tickets', selectedSupportTicket.id), {
+                          status: nextStatus,
+                          updatedAt: now,
+                          resolvedAt: nextResolvedAt,
+                          retailerUnread: true,
+                          statusHistory: nextHistory
+                        });
+                      }
+                      const updatedTicket: AmSupportTicket = {
+                        ...selectedSupportTicket,
+                        status: nextStatus,
+                        updatedAt: now,
+                        resolvedAt: nextResolvedAt || undefined,
+                        statusHistory: nextHistory
+                      };
+                      setSelectedSupportTicket(updatedTicket);
+                      setSupportTickets(prev => prev.map(item => (item.id === updatedTicket.id ? updatedTicket : item)));
+                      success('Ticket Updated', `Status changed to ${nextStatus.replace('_', ' ')}.`);
+                    } catch (err: any) {
+                      error('Error', err.message || 'Could not update status.');
+                    }
+                  }}
+                  className="text-xs font-bold px-3 py-1.5 rounded-full border border-slate-300 bg-white cursor-pointer"
+                >
+                  <option value="open">Open</option>
+                  <option value="in_progress">In Progress</option>
+                  <option value="resolved">Resolved</option>
+                </select>
+              </div>
+              <p className="text-sm text-slate-800 font-medium">{selectedSupportTicket.description}</p>
+              <div className="flex flex-wrap gap-4 pt-1 text-[11px] text-slate-500">
+                <span>
+                  Raised: <strong className="text-slate-800">{new Date(selectedSupportTicket.createdAt).toLocaleString('en-IN')}</strong>
+                </span>
+                {selectedSupportTicket.resolvedAt && (
+                  <span className="text-emerald-700">
+                    Resolved: <strong>{new Date(selectedSupportTicket.resolvedAt).toLocaleString('en-IN')}</strong>
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Status History Log */}
+            <div className="p-4 rounded-2xl bg-white border border-slate-200 space-y-2">
+              <h4 className="text-xs font-black uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5" /> Status Change Log
+              </h4>
+              <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                {(selectedSupportTicket.statusHistory && selectedSupportTicket.statusHistory.length > 0
+                  ? selectedSupportTicket.statusHistory
+                  : [{ status: selectedSupportTicket.status, timestamp: selectedSupportTicket.createdAt, by: selectedSupportTicket.businessName }]
+                ).map((log, idx) => (
+                  <div key={idx} className="flex items-center justify-between text-xs py-1 border-b border-slate-100 last:border-0">
+                    <span className="font-bold capitalize text-slate-800">
+                      {log.status.replace('_', ' ')} {log.by ? `· by ${log.by}` : ''}
+                    </span>
+                    <span className="text-slate-500">{new Date(log.timestamp).toLocaleString('en-IN')}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Two-Way Chat & Remarks */}
+            <div className="p-4 rounded-2xl bg-white border border-slate-200 space-y-3">
+              <h4 className="text-xs font-black uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                <MessageSquare className="w-3.5 h-3.5" /> Chat &amp; Admin Remarks ({selectedSupportTicket.messages?.length || 0})
+              </h4>
+              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                {selectedSupportTicket.messages && selectedSupportTicket.messages.length > 0 ? (
+                  selectedSupportTicket.messages.map(m => (
+                    <div
+                      key={m.id}
+                      className={`p-3 rounded-xl text-xs ${
+                        m.sender === 'admin'
+                          ? 'bg-sky-50 border border-sky-200 text-slate-900 ml-6'
+                          : 'bg-slate-100 border border-slate-200 text-slate-900 mr-6'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-[10px] font-bold mb-1">
+                        <span className={m.sender === 'admin' ? 'text-sky-700' : 'text-slate-700'}>
+                          {m.senderName} ({m.sender === 'admin' ? 'Admin' : 'Retailer'})
+                        </span>
+                        <span className="text-slate-400 font-normal">{new Date(m.timestamp).toLocaleString('en-IN')}</span>
+                      </div>
+                      <p>{m.text}</p>
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-xs text-slate-400">No messages or remarks posted yet.</p>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+                <Input
+                  placeholder="Type admin remark or response to retailer..."
+                  value={adminTicketReply}
+                  onChange={e => setAdminTicketReply(e.target.value)}
+                />
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  isLoading={sendingTicketReply}
+                  onClick={async () => {
+                    const text = adminTicketReply.trim();
+                    if (!text || !selectedSupportTicket) return;
+                    setSendingTicketReply(true);
+                    try {
+                      const now = new Date().toISOString();
+                      const msg = {
+                        id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                        sender: 'admin' as const,
+                        senderName: currentUser?.displayName || currentUser?.email || 'Admin',
+                        text,
+                        timestamp: now
+                      };
+                      const nextMessages = [...(selectedSupportTicket.messages || []), msg];
+                      if (db) {
+                        await updateDoc(doc(db, 'am_support_tickets', selectedSupportTicket.id), {
+                          messages: nextMessages,
+                          updatedAt: now,
+                          retailerUnread: true
+                        });
+                      }
+                      const updated = { ...selectedSupportTicket, messages: nextMessages, updatedAt: now };
+                      setSelectedSupportTicket(updated);
+                      setSupportTickets(prev => prev.map(item => (item.id === updated.id ? updated : item)));
+                      setAdminTicketReply('');
+                    } catch (err: any) {
+                      error('Send Failed', err.message || 'Could not post remark.');
+                    } finally {
+                      setSendingTicketReply(false);
+                    }
+                  }}
+                  icon={<Send className="w-3.5 h-3.5" />}
+                >
+                  Send
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       {/* Enquiry Inspect & Workflow Modal */}
       <Modal

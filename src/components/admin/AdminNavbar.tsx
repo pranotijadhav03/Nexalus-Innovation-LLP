@@ -39,7 +39,7 @@ export const AdminNavbar: React.FC<AdminNavbarProps> = ({
   activeConsole = 'master',
   onConsoleChange
 }) => {
-  const { isSuperAdmin, isInnovationsAdmin, isAmAdmin, currentUser, logout } = useAuth();
+  const { isSuperAdmin, isInnovationsAdmin, isAmAdmin, isCA, currentUser, logout } = useAuth();
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [notifications, setNotifications] = useState<AdminNotification[]>([]);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
@@ -228,7 +228,8 @@ export const AdminNavbar: React.FC<AdminNavbarProps> = ({
       {/* Right Controls: User Profile Dropdown with Consoles & Live Websites */}
       <div className="flex items-center gap-2 sm:gap-4">
 
-        {/* IN-APP REAL-TIME ADMIN NOTIFICATIONS */}
+        {/* IN-APP REAL-TIME ADMIN NOTIFICATIONS (Hidden for read-only CA) */}
+        {!isCA && (
         <div className="relative" ref={notifRef}>
           <button
             type="button"
@@ -288,13 +289,22 @@ export const AdminNavbar: React.FC<AdminNavbarProps> = ({
                       ? '/admin/orders?console=nexalus-innovations'
                       : '/admin/orders';
 
+                    const targetUrl =
+                      n.type === 'support_ticket'
+                        ? activeCompanyScope === 'am-distributors'
+                          ? '/admin/enquiries?console=am-distributors'
+                          : activeCompanyScope === 'nexalus-innovations'
+                          ? '/admin/enquiries?console=nexalus-innovations'
+                          : '/admin/enquiries'
+                        : ordersUrl;
+
                     return (
                       <div
                         key={n.id}
                         onClick={() => {
                           markAdminNotificationRead(n.id);
                           setIsNotifOpen(false);
-                          navigate(ordersUrl);
+                          navigate(targetUrl);
                         }}
                         className={`p-3 hover:bg-slate-50 transition-colors cursor-pointer ${!n.read ? 'bg-blue-50/50' : ''}`}
                       >
@@ -347,6 +357,24 @@ export const AdminNavbar: React.FC<AdminNavbarProps> = ({
           )}
         </div>
 
+        )}
+
+        {isCA ? (
+          <div className="flex items-center gap-2.5">
+            <div className="hidden sm:block text-right">
+              <div className="text-xs font-black text-slate-900">{currentUser?.displayName || 'CA User'}</div>
+              <div className="text-[10px] font-bold text-emerald-700">CA Audit Portal (Read-Only)</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => logout()}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition-colors cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Logout</span>
+            </button>
+          </div>
+        ) : (
         <div className="relative" ref={dropdownRef}>
           <button
             type="button"
@@ -570,6 +598,7 @@ export const AdminNavbar: React.FC<AdminNavbarProps> = ({
             </div>
           )}
         </div>
+        )}
       </div>
     </header>
   );

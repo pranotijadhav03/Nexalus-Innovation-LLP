@@ -10,7 +10,7 @@ import {
   DEFAULT_RECEIPT_SETTINGS,
   getDefaultReceiptSettings
 } from '../../firebase/services';
-import { ReceiptSettings } from '../../types';
+import { ReceiptSettings, PlanOrder } from '../../types';
 import { Button } from '../../components/common/Button';
 import { Input, TextArea } from '../../components/common/Input';
 import {
@@ -32,7 +32,11 @@ import {
   Image as ImageIcon,
   CheckCircle2
 } from 'lucide-react';
-import { VERIFIED_COMPANY_DETAILS } from '../../utils/documentGenerator';
+import {
+  VERIFIED_COMPANY_DETAILS,
+  generatePaidReceiptHtml,
+  generateBookingSlipHtml
+} from '../../utils/documentGenerator';
 
 export const AdminReceiptSettingsPage: React.FC = () => {
   const { success, error } = useToast();
@@ -446,6 +450,37 @@ export const AdminReceiptSettingsPage: React.FC = () => {
                 </select>
               </div>
             </div>
+            <div className="pt-4 border-t border-slate-100">
+              <div className="text-xs font-black text-slate-800 uppercase tracking-wider mb-3">
+                Company Bank Details (Shown on Tax Invoices)
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Input
+                  label="Bank Name"
+                  placeholder="e.g. UNION BANK OF INDIA"
+                  value={settings.bankName || ''}
+                  onChange={e => handleChange('bankName', e.target.value.toUpperCase())}
+                />
+                <Input
+                  label="Branch Name"
+                  placeholder="e.g. MARKET YARD-SANGLI BRANCH"
+                  value={settings.bankBranch || ''}
+                  onChange={e => handleChange('bankBranch', e.target.value.toUpperCase())}
+                />
+                <Input
+                  label="Account Number"
+                  placeholder="e.g. 639801010050806"
+                  value={settings.bankAccountNo || ''}
+                  onChange={e => handleChange('bankAccountNo', e.target.value)}
+                />
+                <Input
+                  label="IFSC Code"
+                  placeholder="e.g. UBIN0563986"
+                  value={settings.bankIfsc || ''}
+                  onChange={e => handleChange('bankIfsc', e.target.value.toUpperCase())}
+                />
+              </div>
+            </div>
           </div>
 
           {/* 3. Company Information */}
@@ -806,135 +841,72 @@ export const AdminReceiptSettingsPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Scaled-down Document Canvas */}
-          <div className="bg-white rounded-2xl border border-slate-300 shadow-lg overflow-hidden text-slate-800 text-xs">
-            {/* Header */}
-            <div className="bg-[#152238] text-white p-5 border-b-2 border-indigo-500 space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className="bg-white p-1 rounded-lg">
-                    <img src={VERIFIED_COMPANY_DETAILS.logoBase64} alt="logo" className="h-6 w-auto" />
-                  </div>
-                  <div>
-                    <h3 className="font-black text-sm text-white leading-none">
-                      {settings.companyName || 'Nexalus Innovations LLP'}
-                    </h3>
-                    {settings.showTagline && settings.tagline && (
-                      <p className="text-[9px] text-indigo-300 font-semibold mt-0.5">
-                        {settings.tagline}
-                      </p>
-                    )}
-                  </div>
-                </div>
-                <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full ${
-                  previewTab === 'paid_receipt' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40' : 'bg-amber-500/20 text-amber-300 border border-amber-400/40'
-                }`}>
-                  {previewTab === 'paid_receipt' ? 'PAID RECEIPT' : 'BOOKING SLIP'}
-                </span>
-              </div>
+          {/* Scaled-down Live Tax Invoice / Slip Canvas */}
+          <div className="bg-white rounded-2xl border border-slate-300 shadow-lg overflow-hidden">
+            {(() => {
+              const sampleOrder: PlanOrder = selectedCompany === 'am-distributors'
+                ? {
+                    id: 'ORD-PLN-161',
+                    planName: 'Wholesale Order (2 SKUs)',
+                    providerName: 'A.M. Distributors Chiplun',
+                    speed: 'Wholesale Supply',
+                    price: 560,
+                    quantity: 3,
+                    billingPeriod: 'Wholesale Supply',
+                    companyId: 'am-distributors',
+                    brandId: 'am-distributors',
+                    customerName: 'Namo Shankar Snacks Center',
+                    phone: '8208606410',
+                    email: 'retailer@example.com',
+                    address: 'Guhagar Naka, Chiplun',
+                    city: 'Chiplun',
+                    pincode: '415605',
+                    paymentMethod: 'pay_on_installation',
+                    paymentStatus: previewTab === 'paid_receipt' ? 'paid' : 'pending',
+                    status: 'confirmed',
+                    receiptNumber: `${settings.receiptPrefix || '161'}`,
+                    items: [
+                      { planName: 'Sip Up - Butter (Frozen Dessert LF)', quantity: 2, unitPrice: 112, totalPrice: 224 },
+                      { planName: 'Big Chocobar (M F) 20/NOS', quantity: 1, unitPrice: 336, totalPrice: 336 }
+                    ],
+                    createdAt: new Date().toISOString(),
+                    updatedAt: new Date().toISOString()
+                  }
+                : {
+                    id: 'ORD-PLN-12',
+                    planName: selectedCompany === 'nexalus-innovations' ? '4K AI CCTV 4-Channel Kit' : '100Mbps Unlimited',
+                    providerName: settings.companyName || 'Nexalus Innovations LLP',
+                    speed: selectedCompany === 'nexalus-innovations' ? 'Hardware Supply' : '100 Mbps',
+                    price: 5500,
+                    quantity: 1,
+                    billingPeriod: 'Annual',
+                    companyId: selectedCompany,
+                    brandId: selectedCompany === 'nexalus-innovations' ? 'nexalus-innovations' : 'nexalus',
+                    customerName: 'ANG India Limited',
+                    phone: '8439410949',
+                    email: 'billing@angindia.com',
+                    address: '103 B Wing, Riddhi Siddhi Complex, Borivali East',
+                    city: 'Mumbai',
+                    pincode: '400066',
+                    paymentMethod: 'corporate_invoice',
+                    paymentStatus: previewTab === 'paid_receipt' ? 'paid' : 'pending',
+                    status: 'confirmed',
+                    receiptNumber: `${settings.receiptPrefix || '12'}`,
+                    createdAt: new Date().toISOString(),
+                    updatedAt: new Date().toISOString()
+                  };
 
-              <div className="text-[10px] text-slate-300 space-y-0.5 pt-1">
-                <p>{settings.address}, {settings.city} - {settings.pincode}</p>
-                <p>Phone: <strong>{settings.phone}</strong> &bull; {settings.email}</p>
-                {settings.gstNumber && <p className="text-[9px] text-indigo-300 font-mono">GSTIN: {settings.gstNumber}</p>}
-              </div>
-            </div>
+              const html = previewTab === 'paid_receipt'
+                ? generatePaidReceiptHtml(sampleOrder, settings)
+                : generateBookingSlipHtml(sampleOrder, settings);
 
-            {/* Simulated Billed To & Service Premises */}
-            <div className="p-4 bg-slate-50/60 border-b border-slate-200 grid grid-cols-2 gap-3 text-[11px]">
-              <div className="bg-white p-3 rounded-lg border border-slate-200">
-                <div className="text-[9px] font-black uppercase text-indigo-600">Billed To:</div>
-                <div className="font-bold text-slate-900">Sanket Lohar</div>
-                <div className="text-slate-500 text-[10px]">+91 9158886444</div>
-              </div>
-
-              {settings.showInstallationPremises !== false ? (
-                <div className="bg-white p-3 rounded-lg border border-slate-200">
-                  <div className="text-[9px] font-black uppercase text-indigo-600">Service Premises:</div>
-                  <div className="font-medium text-slate-900 leading-snug">100 Feet Rd, Vishrambag</div>
-                  <div className="text-slate-700 font-bold text-[10px]">{settings.city} - {settings.pincode}</div>
-                </div>
-              ) : (
-                <div className="bg-white p-3 rounded-lg border border-slate-200">
-                  <div className="text-[9px] font-black uppercase text-indigo-600">Account Status:</div>
-                  <div className="font-bold text-emerald-600">Verified Direct Account</div>
-                  <div className="text-slate-500 text-[10px]">Active Customer Reference</div>
-                </div>
-              )}
-            </div>
-
-            {/* Table Mockup */}
-            <div className="p-4 space-y-3">
-              <div className="border border-slate-200 rounded-lg overflow-hidden">
-                <div className="bg-[#152238] text-white p-2 text-[9px] font-bold uppercase flex justify-between">
-                  <span>Description</span>
-                  <span>Amount</span>
-                </div>
-                <div className="p-2 text-[10px] flex justify-between bg-white">
-                  <span>Airtel 30 Mbps FTTH (Semi-Annual)</span>
-                  <strong className="text-slate-900 font-mono">₹3,000.00</strong>
-                </div>
-              </div>
-
-              {/* Total Pill */}
-              <div className="flex justify-end">
-                <div className="bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-1.5 flex items-center gap-3">
-                  <span className="text-[10px] font-bold text-indigo-900 uppercase">
-                    {previewTab === 'paid_receipt' ? 'Amount Paid:' : 'Amount Due:'}
-                  </span>
-                  <span className="font-mono font-black text-sm text-slate-900">₹3,000.00</span>
-                </div>
-              </div>
-
-              {/* Notice Mockup */}
-              {settings.showOfficialNotice !== false && (
-                <div className={`p-3 rounded-lg text-[10px] leading-relaxed border ${
-                  previewTab === 'paid_receipt' ? 'bg-emerald-50 text-emerald-900 border-emerald-200' : 'bg-amber-50 text-amber-900 border-amber-200'
-                }`}>
-                  <strong>{previewTab === 'paid_receipt' ? 'Payment Verified: ' : 'Official Notice: '}</strong>
-                  {previewTab === 'paid_receipt' ? settings.paidReceiptNotice : settings.bookingSlipNotice}
-                </div>
-              )}
-
-              {/* Signatory Box (Shown ONLY if toggle enabled) */}
-              {settings.showSignatory && (
-                <div className="p-3 bg-white rounded-lg border border-slate-200 text-right space-y-0.5">
-                  <div className="text-[9px] font-bold uppercase text-slate-400">For {settings.companyName}</div>
-                  {settings.signatureImageUrl ? (
-                    <div className="py-1 flex justify-end">
-                      <img
-                        src={settings.signatureImageUrl}
-                        alt="Authorized Signature"
-                        className="h-10 max-w-[140px] object-contain"
-                      />
-                    </div>
-                  ) : (
-                    <div className="font-serif italic text-2xl font-bold text-slate-900 py-0.5">
-                      {settings.signatoryName || 'Authorized Signatory'}
-                    </div>
-                  )}
-                  <div className="text-[10px] font-bold text-slate-700">
-                    {settings.signatoryTitle || 'Authorized Signatory'}
-                  </div>
-                  {settings.signatureImageUrl && settings.signatoryName && settings.signatoryName !== 'Authorized Signatory' && (
-                    <div className="text-[9px] text-slate-600 font-medium">
-                      {settings.signatoryName}
-                    </div>
-                  )}
-                  {settings.signatorySubtitle && (
-                    <div className="text-[8px] text-slate-400">
-                      {settings.signatorySubtitle}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Footer */}
-            <div className="bg-[#152238] text-white px-4 py-2 text-[9px] flex justify-between">
-              <span>{settings.footerNote}</span>
-              <span>Hotline: {settings.phone}</span>
-            </div>
+              return (
+                <div
+                  className="overflow-x-auto max-h-[720px] overflow-y-auto"
+                  dangerouslySetInnerHTML={{ __html: html }}
+                />
+              );
+            })()}
           </div>
         </div>
       </div>

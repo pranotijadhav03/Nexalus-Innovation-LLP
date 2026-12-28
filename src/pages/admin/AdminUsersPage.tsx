@@ -190,7 +190,7 @@ export const AdminUsersPage: React.FC = () => {
         if (masterScopeFilter === 'all') return true;
         if (masterScopeFilter === 'am-distributors') return u.role === 'am_admin' || u.assignedBrandId === 'am-distributors';
         if (masterScopeFilter === 'nexalus-innovations') return u.role === 'innovations_admin' || u.assignedBrandId === 'nexalus-innovations';
-        return u.role === 'super_admin' || u.assignedBrandId === 'nexalus' || u.assignedBrandId === 'all';
+        return u.role === 'super_admin' || u.role === 'ca' || u.assignedBrandId === 'nexalus' || u.assignedBrandId === 'all';
       })
       .sort((a, b) => {
         const timeA = new Date(a.createdAt || a.lastLogin || 0).getTime();
@@ -308,9 +308,9 @@ export const AdminUsersPage: React.FC = () => {
         : 'nexalus-llp';
 
       const assignedBrand: BrandId | 'all' =
-        role === 'am_admin' || isAmConsole
+        role === 'am_admin' || (isAmConsole && role !== 'ca')
           ? 'am-distributors'
-          : role === 'super_admin'
+          : role === 'super_admin' || role === 'ca'
           ? 'all'
           : 'nexalus-innovations';
 
@@ -373,6 +373,8 @@ export const AdminUsersPage: React.FC = () => {
           ? 'Corporate Super Admin'
           : role === 'innovations_admin'
           ? 'Nexalus Innovations Admin'
+          : role === 'ca'
+          ? 'CA (Chartered Accountant — Read-Only)'
           : 'A.M. Distributors Admin',
         isCustomer: role === 'customer'
       });
@@ -941,6 +943,7 @@ Login URL: ${loginUrl}
                 <option value="super_admin">Corporate Super Admin</option>
                 <option value="innovations_admin">Nexalus Innovations Admin</option>
                 <option value="am_admin">A.M. Distributors Admin</option>
+                <option value="ca">CA (Chartered Accountant)</option>
               </select>
 
               <select
@@ -987,12 +990,16 @@ Login URL: ${loginUrl}
                             ? 'bg-purple-50 text-purple-700 border-purple-200'
                             : u.role === 'innovations_admin'
                             ? 'bg-blue-50 text-blue-700 border-blue-200'
+                            : u.role === 'ca'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                             : 'bg-teal-50 text-teal-700 border-teal-200'
                         }`}>
                           {u.role === 'super_admin'
                             ? 'Corporate Super Admin'
                             : u.role === 'innovations_admin'
                             ? 'Nexalus Innovations Admin'
+                            : u.role === 'ca'
+                            ? 'CA (Chartered Accountant)'
                             : 'A.M. Distributors Admin'}
                         </span>
                       </td>
@@ -1045,7 +1052,7 @@ Login URL: ${loginUrl}
         maxWidth="md"
       >
         <form onSubmit={handleCreateUser} className="space-y-4">
-          {addMode === 'customer' && (
+          {addMode === 'customer' && isAmConsole && (
             <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2.5">
               <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-emerald-900">
                 <input
@@ -1181,6 +1188,22 @@ Login URL: ${loginUrl}
                   <div>
                     <div className="font-extrabold text-xs text-teal-900">A.M. Distributors Admin</div>
                     <div className="text-[11px] text-slate-500">Dedicated management for Chiplun FMCG depot, water, dairy, ice cream &amp; fleet operations.</div>
+                  </div>
+                </label>
+
+                <label className={`p-3 rounded-xl border flex items-start gap-3 cursor-pointer transition-all ${
+                  role === 'ca' ? 'border-emerald-600 bg-emerald-50/50 ring-1 ring-emerald-600' : 'border-slate-200'
+                }`}>
+                  <input
+                    type="radio"
+                    name="admin_role"
+                    checked={role === 'ca'}
+                    onChange={() => setRole('ca')}
+                    className="mt-1"
+                  />
+                  <div>
+                    <div className="font-extrabold text-xs text-emerald-900">CA (Chartered Accountant — Read-Only)</div>
+                    <div className="text-[11px] text-slate-500">Exclusive read-only financial portal: multi-company P&amp;L, receivables, GST audit &amp; PDF/Excel export.</div>
                   </div>
                 </label>
               </div>
@@ -1496,6 +1519,7 @@ Login URL: ${loginUrl}
               <option value="super_admin">Corporate Super Admin</option>
               <option value="innovations_admin">Nexalus Innovations Admin</option>
               <option value="am_admin">A.M. Distributors Admin</option>
+              <option value="ca">CA (Chartered Accountant — Read-Only)</option>
             </select>
           </div>
 

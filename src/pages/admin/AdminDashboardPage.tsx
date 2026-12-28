@@ -52,6 +52,8 @@ import {
   getCachedUsers
 } from '../../firebase/services';
 import { Product, InternetPlan, Service, Enquiry, AuditLog, TeamMember, PlanOrder } from '../../types';
+import { db } from '../../firebase/config';
+import { collection, getDocs } from 'firebase/firestore';
 
 export const AdminDashboardPage: React.FC = () => {
   const { currentUser, isSuperAdmin } = useAuth();
@@ -86,6 +88,12 @@ export const AdminDashboardPage: React.FC = () => {
   const [logs, setLogs] = useState<AuditLog[]>(() => getCachedAuditLogs().slice(0, 6));
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>(() => getCachedTeamMembers('all'));
   const [usersCount, setUsersCount] = useState<number>(() => getCachedUsers().length);
+  const [amRoutesCount, setAmRoutesCount] = useState<number>(() => {
+    try { return JSON.parse(localStorage.getItem('nexalus_am_routes') || '[]').length; } catch { return 0; }
+  });
+  const [amVehiclesCount, setAmVehiclesCount] = useState<number>(() => {
+    try { return JSON.parse(localStorage.getItem('nexalus_am_vehicles') || '[]').length; } catch { return 0; }
+  });
   const [isLoading, setIsLoading] = useState(false);
 
   // Subsidiary metrics initialized synchronously
@@ -125,6 +133,18 @@ export const AdminDashboardPage: React.FC = () => {
       setTeamMembers(allTeam);
       setUsersCount(allUsers.length);
       setPlanOrders(allOrders);
+
+      if (db) {
+        Promise.all([
+          getDocs(collection(db, 'am_routes')),
+          getDocs(collection(db, 'am_vehicles'))
+        ])
+          .then(([rSnap, vSnap]) => {
+            setAmRoutesCount(rSnap.size);
+            setAmVehiclesCount(vSnap.size);
+          })
+          .catch(() => {});
+      }
 
       setNexalusProductsCount(
         allProds.filter(
@@ -794,23 +814,30 @@ export const AdminDashboardPage: React.FC = () => {
   // 3. A.M. DISTRIBUTORS CHIPLUN FMCG ADMIN DASHBOARD
   // ----------------------------------------------------
   const renderAmDashboard = () => {
-    const amProducts = products.filter(p => p.brandId === 'am-distributors');
-    const waterProducts = amProducts.filter(
-      p =>
-        p.categoryId === 'cat-water' ||
-        p.name.toLowerCase().includes('water') ||
-        p.name.toLowerCase().includes('can')
-    );
-    const dairyProducts = amProducts.filter(
-      p =>
-        p.categoryId === 'cat-dairy' ||
-        p.categoryId === 'cat-icecream' ||
-        p.name.toLowerCase().includes('ice') ||
-        p.name.toLowerCase().includes('milk')
-    );
-    const amServices = services.filter(s => s.brandId === 'am-distributors');
-    const amEnquiries = enquiries.filter(e => e.brandId === 'am-distributors');
-    const newAmLeads = amEnquiries.filter(e => e.status === 'new').length;
+    const amProducts = products.filter(p => p.brandId === 'am-distributors' || p.companyId === 'am-distributors');
+    const amEnquiries = enquiries.filter(e => e.brandId === 'am-distributors' || e.websiteId === 'am-distributors');
+    const amOrders = planOrders.filter(o => o.brandId === 'am-distributors' || o.companyId === 'am-distributors');
+    const newAmOrders = amOrders.filter(o => o.status === 'new').length;
+    const recentDepotFeed = [
+      ...amOrders.map(o => ({
+        id: o.id,
+        name: o.customerName,
+        badge: o.planName || 'Wholesale Order',
+        subtitle: `${o.phone} • ${o.city || 'Chiplun'} • ₹${o.price}`,
+        status: o.status,
+        createdAt: o.createdAt,
+        link: getNavPath('/admin/orders')
+      })),
+      ...amEnquiries.map(e => ({
+        id: e.id,
+        name: e.customerName,
+        badge: e.productOrServiceName || 'Depot Enquiry',
+        subtitle: `${e.phone} • ${e.location || 'Chiplun Region'} • ${e.message || ''}`,
+        status: e.status,
+        createdAt: e.createdAt,
+        link: getNavPath('/admin/enquiries')
+      }))
+    ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
     return (
       <div className="space-y-8 animate-in fade-in duration-200">
@@ -853,48 +880,48 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
         </div>
 
-        {/* 4 FMCG Stat Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-          <StatCard
-            title="Mineral Water Inventory"
-            value={waterProducts.length}
-            subtitle="20L Cans & Packaged Water"
-            icon={<Droplets className="w-6 h-6" />}
-            colorScheme="blue"
-          />
+        {/* 4 FMCG Stat Cards (Equal Height + Clickable Navigation References) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
+          <Link to={getNavPath('/admin/products')} className="block h-full group cursor-pointer transition-transform hover:-translate-y-0.5">
+            <StatCard
+              title="Total Products"
+              value={amProducts.length}
+              subtitle="All A.M. Distributors SKUs →"
+              icon={<Package className="w-6 h-6" />}
+              colorScheme="blue"
+            />
+          </Link>
 
-          <StatCard
-            title="Dairy & Ice Cream SKUs"
-            value={dairyProducts.length}
-            subtitle="Cold-chain preserved goods"
-            icon={<IceCream className="w-6 h-6" />}
-            colorScheme="purple"
-          />
+          <Link to={getNavPath('/admin/routes-vehicles')} className="block h-full group cursor-pointer transition-transform hover:-translate-y-0.5">
+            <StatCard
+              title="Logistics Fleet"
+              value={amRoutesCount + amVehiclesCount}
+              subtitle={`${amRoutesCount} routes · ${amVehiclesCount} vehicles →`}
+              icon={<Truck className="w-6 h-6" />}
+              colorScheme="teal"
+            />
+          </Link>
 
-          <StatCard
-            title="Logistics Fleet"
-            value={amServices.length || 4}
-            subtitle="Refrigerated route delivery"
-            icon={<Truck className="w-6 h-6" />}
-            colorScheme="teal"
-          />
+          <Link to={getNavPath('/admin/orders')} className="block h-full group cursor-pointer transition-transform hover:-translate-y-0.5">
+            <StatCard
+              title="Depot Wholesale Orders"
+              value={amOrders.length}
+              subtitle={`${amEnquiries.length} total depot leads →`}
+              icon={<AlertCircle className="w-6 h-6" />}
+              colorScheme="amber"
+              trend={{ value: `${newAmOrders} New`, isPositive: newAmOrders === 0 }}
+            />
+          </Link>
 
-          <StatCard
-            title="Depot Wholesale Orders"
-            value={newAmLeads}
-            subtitle={`${amEnquiries.length} total depot leads`}
-            icon={<AlertCircle className="w-6 h-6" />}
-            colorScheme="amber"
-            trend={{ value: `${newAmLeads} New`, isPositive: newAmLeads === 0 }}
-          />
-
-          <StatCard
-            title="Depot Staff"
-            value={teamMembers.filter(m => m.division === "am-distributors" || m.division === "all").length}
-            subtitle="Fleet captains & handlers"
-            icon={<Users className="w-6 h-6" />}
-            colorScheme="teal"
-          />
+          <Link to={getNavPath('/admin/team')} className="block h-full group cursor-pointer transition-transform hover:-translate-y-0.5">
+            <StatCard
+              title="Depot Staff"
+              value={teamMembers.filter(m => m.division === "am-distributors" || m.division === "all").length}
+              subtitle="Fleet captains & handlers →"
+              icon={<Users className="w-6 h-6" />}
+              colorScheme="teal"
+            />
+          </Link>
         </div>
 
         {/* Depot Quick Actions */}
@@ -924,17 +951,17 @@ export const AdminDashboardPage: React.FC = () => {
             </Link>
 
             <Link
-              to={getNavPath('/admin/services')}
+              to={getNavPath('/admin/routes-vehicles')}
               className="p-4 bg-white rounded-2xl border border-slate-200 hover:border-cyan-400 hover:shadow-md transition-all text-center flex flex-col items-center gap-2 group cursor-pointer"
             >
               <div className="w-10 h-10 rounded-xl bg-cyan-50 text-cyan-600 flex items-center justify-center group-hover:scale-110 transition-transform">
                 <Truck className="w-5 h-5" />
               </div>
-              <span className="text-xs font-bold text-slate-800">Route Services</span>
+              <span className="text-xs font-bold text-slate-800">Routes &amp; Fleet</span>
             </Link>
 
             <Link
-              to={getNavPath('/admin/enquiries')}
+              to={getNavPath('/admin/orders')}
               className="p-4 bg-white rounded-2xl border border-slate-200 hover:border-amber-400 hover:shadow-md transition-all text-center flex flex-col items-center gap-2 group cursor-pointer"
             >
               <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center group-hover:scale-110 transition-transform">
@@ -989,48 +1016,48 @@ export const AdminDashboardPage: React.FC = () => {
               <p className="text-xs text-slate-500">Mineral water wholesale orders, dairy supplies &amp; fleet inquiries</p>
             </div>
             <Link
-              to={getNavPath('/admin/enquiries')}
+              to={getNavPath('/admin/orders')}
               className="text-xs font-bold text-teal-600 hover:text-teal-800 flex items-center gap-1"
             >
-              Open Depot CRM <ArrowRight className="w-3.5 h-3.5" />
+              Open Wholesale Orders <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
 
-          {amEnquiries.length === 0 ? (
+          {recentDepotFeed.length === 0 ? (
             <div className="p-8 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-200">
               <Inbox className="w-8 h-8 text-slate-400 mx-auto mb-2" />
-              <p className="text-xs font-bold text-slate-600">No depot orders found</p>
+              <p className="text-xs font-bold text-slate-600">No depot orders or inquiries found</p>
             </div>
           ) : (
             <div className="divide-y divide-slate-100">
-              {amEnquiries.slice(0, 6).map(enq => (
-                <div key={enq.id} className="py-3.5 flex items-center justify-between gap-4">
+              {recentDepotFeed.slice(0, 6).map(item => (
+                <div key={item.id} className="py-3.5 flex items-center justify-between gap-4">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-bold text-slate-900 truncate">
-                        {enq.customerName}
+                        {item.name}
                       </span>
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200">
-                        {enq.productOrServiceName || 'Wholesale Order'}
+                        {item.badge}
                       </span>
                     </div>
                     <div className="text-xs text-slate-500 truncate mt-0.5">
-                      {enq.phone} • {enq.location || 'Chiplun Region'} • {enq.message}
+                      {item.subtitle}
                     </div>
                   </div>
 
                   <div className="flex items-center gap-3 shrink-0">
                     <span
                       className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${
-                        enq.status === 'new'
+                        item.status === 'new'
                           ? 'bg-amber-50 text-amber-700 border-amber-200'
                           : 'bg-teal-50 text-teal-700 border-teal-200'
                       }`}
                     >
-                      {enq.status.toUpperCase()}
+                      {item.status.toUpperCase()}
                     </span>
                     <Link
-                      to={getNavPath('/admin/enquiries')}
+                      to={item.link}
                       className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
                     >
                       <ArrowRight className="w-4 h-4" />

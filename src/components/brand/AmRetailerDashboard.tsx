@@ -2,12 +2,13 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
   Package, ShoppingBag, FileText, Wrench, ShoppingCart,
-  Truck, Plus, Minus, Search, X, AlertTriangle, Download, User, Save
+  Truck, Plus, Minus, Search, X, AlertTriangle, Download, User, Save,
+  MessageSquare, Send, Clock
 } from 'lucide-react';
 import { AdminUser, PlanOrder, Product, AmSupportTicket } from '../../types';
 import { DocumentViewerModal } from '../common/DocumentViewerModal';
 import { db } from '../../firebase/config';
-import { collection, addDoc, query, where, getDocs } from 'firebase/firestore';
+import { collection, addDoc, query, where, getDocs, updateDoc, doc } from 'firebase/firestore';
 import {
   getCachedProducts,
   subscribeToProducts,
@@ -17,7 +18,8 @@ import {
   addToPlanCart,
   removeFromPlanCart,
   clearPlanCart,
-  updateCustomerProfile
+  updateCustomerProfile,
+  createAdminNotification
 } from '../../firebase/services';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
@@ -39,6 +41,8 @@ export const AmRetailerDashboard: React.FC<AmRetailerDashboardProps> = ({
   const { refreshUserProfile } = useAuth();
   const location = useLocation();
   const [activeTab, setActiveTab] = useState<'catalog' | 'orders' | 'invoices' | 'support' | 'profile'>('catalog');
+  const [ticketReplyText, setTicketReplyText] = useState<Record<string, string>>({});
+  const [sendingReplyId, setSendingReplyId] = useState<string | null>(null);
 
   // Live Products (all A.M. Distributors products from Admin Panel / Landing Page)
   const [liveProducts, setLiveProducts] = useState<Product[]>(() => {
@@ -142,9 +146,11 @@ export const AmRetailerDashboard: React.FC<AmRetailerDashboardProps> = ({
 
   // Freezer / Stock Support Tickets
   const [tickets, setTickets] = useState<AmSupportTicket[]>([]);
-  const [ticketType, setTicketType] = useState<'freezer_repair' | 'damaged_stock'>('freezer_repair');
+  const [ticketType, setTicketType] = useState<'freezer_repair' | 'damaged_stock' | 'custom'>('freezer_repair');
+  const [customIssueType, setCustomIssueType] = useState('');
   const [ticketDesc, setTicketDesc] = useState('');
   const [submittingTicket, setSubmittingTicket] = useState(false);
+  const unreadSupportCount = tickets.filter(t => t.retailerUnread).length;
 
   // Editable Retailer Profile State
   const [profBusinessName, setProfBusinessName] = useState(currentUser.businessName || '');
@@ -329,30 +335,95 @@ export const AmRetailerDashboard: React.FC<AmRetailerDashboardProps> = ({
 
   const handleSubmitTicket = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (ticketType === 'custom' && !customIssueType.trim()) {
+      error('Required', 'Please enter your custom issue type.');
+      return;
+    }
     if (!ticketDesc.trim()) {
       error('Required', 'Please describe the issue.');
       return;
     }
     setSubmittingTicket(true);
     try {
+      const now = new Date().toISOString();
+      const actorName = currentUser.businessName || currentUser.displayName || 'Retailer';
       const payload: Omit<AmSupportTicket, 'id'> = {
         userId: currentUser.uid,
-        businessName: currentUser.businessName || currentUser.displayName,
+        businessName: actorName,
         type: ticketType,
+        ...(ticketType === 'custom' ? { customIssueType: customIssueType.trim() } : {}),
         description: ticketDesc.trim(),
         status: 'open',
-        createdAt: new Date().toISOString()
+        createdAt: now,
+        updatedAt: now,
+        retailerUnread: false,
+        statusHistory: [
+          {
+            status: 'open',
+            timestamp: now,
+            by: actorName,
+            note: 'Ticket raised by retailer'
+          }
+        ],
+        messages: []
       };
+      let createdTicketId = `tkt-${Date.now()}`;
       if (db) {
         const ref = await addDoc(collection(db, 'am_support_tickets'), payload);
+        createdTicketId = ref.id;
         setTickets(prev => [{ id: ref.id, ...payload }, ...prev]);
       }
+      const issueLabel = ticketType === 'custom'
+        ? customIssueType.trim()
+        : ticketType === 'freezer_repair'
+        ? 'Freezer Repair'
+        : 'Damaged Stock';
+      await createAdminNotification({
+        type: 'support_ticket',
+        title: 'New Retailer Support Ticket',
+        message: `${actorName} raised ${issueLabel}: ${ticketDesc.trim().slice(0, 90)}`,
+        orderId: createdTicketId,
+        companyId: 'am-distributors',
+        brandId: 'am-distributors'
+      }).catch(() => {});
+      setCustomIssueType('');
       setTicketDesc('');
       success('Ticket Submitted', 'Support request has been sent to A.M. Distributors.');
     } catch (err: any) {
       error('Failed', err.message || 'Could not submit support ticket.');
     } finally {
       setSubmittingTicket(false);
+    }
+  };
+
+  const handleSendTicketReply = async (ticket: AmSupportTicket) => {
+    const text = (ticketReplyText[ticket.id] || '').trim();
+    if (!text) return;
+    setSendingReplyId(ticket.id);
+    try {
+      const now = new Date().toISOString();
+      const newMsg = {
+        id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        sender: 'retailer' as const,
+        senderName: currentUser.businessName || currentUser.displayName || 'Retailer',
+        text,
+        timestamp: now
+      };
+      const updatedMessages = [...(ticket.messages || []), newMsg];
+      if (db) {
+        await updateDoc(doc(db, 'am_support_tickets', ticket.id), {
+          messages: updatedMessages,
+          updatedAt: now
+        });
+      }
+      setTickets(prev =>
+        prev.map(t => (t.id === ticket.id ? { ...t, messages: updatedMessages, updatedAt: now } : t))
+      );
+      setTicketReplyText(prev => ({ ...prev, [ticket.id]: '' }));
+    } catch (err: any) {
+      error('Reply Failed', err.message || 'Could not send message.');
+    } finally {
+      setSendingReplyId(null);
     }
   };
 
@@ -405,8 +476,19 @@ export const AmRetailerDashboard: React.FC<AmRetailerDashboardProps> = ({
           return (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id as any)}
-              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition-all cursor-pointer ${
+              onClick={async () => {
+                setActiveTab(tab.id as any);
+                if (tab.id === 'support' && unreadSupportCount > 0) {
+                  const unreadIds = tickets.filter(t => t.retailerUnread).map(t => t.id);
+                  setTickets(prev => prev.map(t => (t.retailerUnread ? { ...t, retailerUnread: false } : t)));
+                  if (db) {
+                    await Promise.all(
+                      unreadIds.map(id => updateDoc(doc(db!, 'am_support_tickets', id), { retailerUnread: false }))
+                    ).catch(() => {});
+                  }
+                }
+              }}
+              className={`relative inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition-all cursor-pointer ${
                 active
                   ? 'bg-slate-900 text-white shadow-sm'
                   : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
@@ -414,6 +496,14 @@ export const AmRetailerDashboard: React.FC<AmRetailerDashboardProps> = ({
             >
               <Icon className="w-4 h-4" />
               {tab.label}
+              {tab.id === 'support' && unreadSupportCount > 0 && (
+                <span
+                  className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-black leading-none"
+                  title={`${unreadSupportCount} ticket update(s) or admin message(s)`}
+                >
+                  {unreadSupportCount}
+                </span>
+              )}
             </button>
           );
         })}
@@ -656,8 +746,22 @@ export const AmRetailerDashboard: React.FC<AmRetailerDashboardProps> = ({
                 >
                   <option value="freezer_repair">Deep Freezer Repair / Cooling Issue</option>
                   <option value="damaged_stock">Damaged / Melted Stock Claim</option>
+                  <option value="custom">Custom Issue (Type Your Own)</option>
                 </select>
               </div>
+              {ticketType === 'custom' && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Custom Issue Type *</label>
+                  <input
+                    type="text"
+                    required
+                    value={customIssueType}
+                    onChange={e => setCustomIssueType(e.target.value)}
+                    placeholder="e.g. Billing Discrepancy, Late Route Delivery, Door Seal..."
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-slate-900"
+                  />
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Description</label>
                 <textarea
@@ -683,21 +787,105 @@ export const AmRetailerDashboard: React.FC<AmRetailerDashboardProps> = ({
             {tickets.length === 0 ? (
               <p className="text-sm text-slate-500">No support tickets raised yet.</p>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-4">
                 {tickets.map(t => (
-                  <div key={t.id} className="p-4 border border-slate-200 rounded-xl">
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-xs font-bold uppercase text-slate-700 flex items-center gap-1">
-                        {t.type === 'freezer_repair' ? <Wrench className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
-                        {t.type.replace('_', ' ')}
+                  <div key={t.id} className="p-4 border border-slate-200 rounded-xl space-y-3 bg-slate-50/40">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold uppercase text-slate-800 flex items-center gap-1.5">
+                        {t.type === 'freezer_repair' ? <Wrench className="w-3.5 h-3.5 text-sky-600" /> : <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />}
+                        {t.type === 'custom' ? (t.customIssueType || 'Custom Issue') : t.type.replace('_', ' ')}
                       </span>
-                      <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${
-                        t.status === 'resolved' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
+                      <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold capitalize ${
+                        t.status === 'resolved'
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : t.status === 'in_progress'
+                          ? 'bg-sky-100 text-sky-700'
+                          : 'bg-amber-100 text-amber-700'
                       }`}>
-                        {t.status}
+                        {t.status.replace('_', ' ')}
                       </span>
                     </div>
-                    <p className="text-sm text-slate-600">{t.description}</p>
+
+                    <p className="text-sm text-slate-700">{t.description}</p>
+
+                    <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-500">
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="w-3 h-3 text-slate-400" />
+                        Raised: <strong className="text-slate-700">{new Date(t.createdAt).toLocaleString('en-IN')}</strong>
+                      </span>
+                      {t.resolvedAt && (
+                        <span className="inline-flex items-center gap-1 text-emerald-700">
+                          <Clock className="w-3 h-3" />
+                          Resolved: <strong>{new Date(t.resolvedAt).toLocaleString('en-IN')}</strong>
+                        </span>
+                      )}
+                    </div>
+
+                    {t.statusHistory && t.statusHistory.length > 0 && (
+                      <div className="bg-white rounded-lg border border-slate-200 p-2.5 space-y-1">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Status History</div>
+                        {t.statusHistory.map((log, i) => (
+                          <div key={i} className="flex items-center justify-between text-[11px] text-slate-600">
+                            <span className="capitalize font-semibold">{log.status.replace('_', ' ')}{log.by ? ` · ${log.by}` : ''}</span>
+                            <span className="text-slate-400">{new Date(log.timestamp).toLocaleString('en-IN')}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Ticket Chat & Admin Remarks */}
+                    <div className="bg-white rounded-lg border border-slate-200 p-3 space-y-2.5">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1">
+                        <MessageSquare className="w-3 h-3" /> Conversation &amp; Admin Remarks ({t.messages?.length || 0})
+                      </div>
+                      {t.messages && t.messages.length > 0 ? (
+                        <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                          {t.messages.map(m => (
+                            <div
+                              key={m.id}
+                              className={`p-2.5 rounded-lg text-xs ${
+                                m.sender === 'admin'
+                                  ? 'bg-sky-50 border border-sky-200 text-slate-800 mr-6'
+                                  : 'bg-slate-100 border border-slate-200 text-slate-800 ml-6'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between text-[10px] font-bold mb-0.5">
+                                <span className={m.sender === 'admin' ? 'text-sky-700' : 'text-slate-700'}>
+                                  {m.senderName} ({m.sender === 'admin' ? 'Admin' : 'You'})
+                                </span>
+                                <span className="text-slate-400 font-normal">{new Date(m.timestamp).toLocaleString('en-IN')}</span>
+                              </div>
+                              <p>{m.text}</p>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-slate-400">No remarks or messages yet.</p>
+                      )}
+                      <div className="flex items-center gap-2 pt-1">
+                        <input
+                          type="text"
+                          value={ticketReplyText[t.id] || ''}
+                          onChange={e => setTicketReplyText(prev => ({ ...prev, [t.id]: e.target.value }))}
+                          onKeyDown={e => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleSendTicketReply(t);
+                            }
+                          }}
+                          placeholder="Write a message or follow-up to Admin..."
+                          className="flex-1 px-3 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-slate-900"
+                        />
+                        <button
+                          type="button"
+                          disabled={sendingReplyId === t.id || !(ticketReplyText[t.id] || '').trim()}
+                          onClick={() => handleSendTicketReply(t)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                        >
+                          <Send className="w-3 h-3" /> Send
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 ))}
               </div>

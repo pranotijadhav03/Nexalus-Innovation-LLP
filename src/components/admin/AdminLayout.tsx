@@ -19,7 +19,7 @@ export interface AdminOutletContext {
 const CONSOLE_STORAGE_KEY = 'nexalus_admin_console_active';
 
 export const AdminLayout: React.FC = () => {
-  const { currentUser, isAuthenticated, isLoading, brandScope, isSuperAdmin, isInnovationsAdmin, isAmAdmin, isCustomer, isAdmin } = useAuth();
+  const { currentUser, isAuthenticated, isLoading, brandScope, isSuperAdmin, isInnovationsAdmin, isAmAdmin, isCA, isCustomer, isAdmin } = useAuth();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -38,7 +38,9 @@ export const AdminLayout: React.FC = () => {
     ? ((sessionStorage.getItem(CONSOLE_STORAGE_KEY) || localStorage.getItem(CONSOLE_STORAGE_KEY)) as AdminConsoleMode)
     : null;
 
-  const effectiveConsole: AdminConsoleMode = isInnovationsAdmin
+  const effectiveConsole: AdminConsoleMode = isCA
+    ? 'master'
+    : isInnovationsAdmin
     ? 'nexalus-innovations'
     : isAmAdmin
     ? 'am-distributors'
@@ -113,6 +115,11 @@ export const AdminLayout: React.FC = () => {
     return <Navigate to="/admin/login" replace />;
   }
 
+  // CA (Chartered Accountant) has exclusive read-only access to the CA Reports & Audit Panel
+  if (isCA && !location.pathname.startsWith('/admin/ca-reports')) {
+    return <Navigate to="/admin/ca-reports" replace />;
+  }
+
   // Active brand filter strictly scopes each console to its own business entity:
   // - Master Console: Nexalus Innovations LLP Corporate Parent ('nexalus')
   // - Nexalus Innovations Console: Tech, CCTV & Fiber Child Division ('nexalus-innovations')
@@ -153,7 +160,7 @@ export const AdminLayout: React.FC = () => {
         />
 
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
-          <Breadcrumbs variant="admin" />
+          {!isCA && <Breadcrumbs variant="admin" />}
           <Outlet key={location.pathname + location.search} context={outletContext} />
         </main>
       </div>

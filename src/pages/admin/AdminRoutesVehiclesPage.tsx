@@ -28,22 +28,36 @@ export const AdminRoutesVehiclesPage: React.FC = () => {
   useEffect(() => {
     const loadData = async () => {
       try {
+        const cachedRoutes = localStorage.getItem('nexalus_am_routes');
+        if (cachedRoutes) setRoutes(JSON.parse(cachedRoutes));
+        const cachedVehicles = localStorage.getItem('nexalus_am_vehicles');
+        if (cachedVehicles) setVehicles(JSON.parse(cachedVehicles));
         const cachedSales = localStorage.getItem('nexalus_am_sales_persons');
         if (cachedSales) setSalesPersons(JSON.parse(cachedSales));
       } catch {}
       if (!db) return;
       try {
-        const [rSnap, vSnap, sSnap] = await Promise.all([
+        const [rRes, vRes, sRes] = await Promise.allSettled([
           getDocs(collection(db, 'am_routes')),
           getDocs(collection(db, 'am_vehicles')),
           getDocs(collection(db, 'am_sales_persons'))
         ]);
-        setRoutes(rSnap.docs.map(d => ({ id: d.id, ...d.data() } as AmRoute)));
-        setVehicles(vSnap.docs.map(d => ({ id: d.id, ...d.data() } as AmVehicle)));
-        const sList = sSnap.docs.map(d => ({ id: d.id, ...d.data() } as AmSalesPerson));
-        if (sList.length > 0) {
-          setSalesPersons(sList);
-          try { localStorage.setItem('nexalus_am_sales_persons', JSON.stringify(sList)); } catch {}
+        if (rRes.status === 'fulfilled') {
+          const rList = rRes.value.docs.map(d => ({ id: d.id, ...d.data() } as AmRoute));
+          setRoutes(rList);
+          try { localStorage.setItem('nexalus_am_routes', JSON.stringify(rList)); } catch {}
+        }
+        if (vRes.status === 'fulfilled') {
+          const vList = vRes.value.docs.map(d => ({ id: d.id, ...d.data() } as AmVehicle));
+          setVehicles(vList);
+          try { localStorage.setItem('nexalus_am_vehicles', JSON.stringify(vList)); } catch {}
+        }
+        if (sRes.status === 'fulfilled') {
+          const sList = sRes.value.docs.map(d => ({ id: d.id, ...d.data() } as AmSalesPerson));
+          if (sList.length > 0) {
+            setSalesPersons(sList);
+            try { localStorage.setItem('nexalus_am_sales_persons', JSON.stringify(sList)); } catch {}
+          }
         }
       } catch (err) {
         console.warn('Error loading routes/vehicles/sales:', err);
@@ -66,10 +80,18 @@ export const AdminRoutesVehiclesPage: React.FC = () => {
         active: true,
         createdAt: new Date().toISOString()
       };
+      let newId = `rt-${Date.now()}`;
       if (db) {
-        const ref = await addDoc(collection(db, 'am_routes'), payload);
-        setRoutes(prev => [{ id: ref.id, ...payload }, ...prev]);
+        try {
+          const ref = await addDoc(collection(db, 'am_routes'), payload);
+          newId = ref.id;
+        } catch {}
       }
+      setRoutes(prev => {
+        const next = [{ id: newId, ...payload }, ...prev];
+        try { localStorage.setItem('nexalus_am_routes', JSON.stringify(next)); } catch {}
+        return next;
+      });
       setRouteName('');
       setRouteAreas('');
       success('Route Added', `${payload.name} added.`);
@@ -104,10 +126,18 @@ export const AdminRoutesVehiclesPage: React.FC = () => {
         status: 'active',
         createdAt: new Date().toISOString()
       };
+      let newId = `veh-${Date.now()}`;
       if (db) {
-        const ref = await addDoc(collection(db, 'am_vehicles'), payload);
-        setVehicles(prev => [{ id: ref.id, ...payload }, ...prev]);
+        try {
+          const ref = await addDoc(collection(db, 'am_vehicles'), payload);
+          newId = ref.id;
+        } catch {}
       }
+      setVehicles(prev => {
+        const next = [{ id: newId, ...payload }, ...prev];
+        try { localStorage.setItem('nexalus_am_vehicles', JSON.stringify(next)); } catch {}
+        return next;
+      });
       setVehicleNumber('');
       setDriverName('');
       setDriverPhone('');
@@ -119,16 +149,26 @@ export const AdminRoutesVehiclesPage: React.FC = () => {
   };
 
   const handleDeleteRoute = async (id: string) => {
-    if (!db) return;
-    await deleteDoc(doc(db, 'am_routes', id));
-    setRoutes(prev => prev.filter(r => r.id !== id));
+    if (db) {
+      try { await deleteDoc(doc(db, 'am_routes', id)); } catch {}
+    }
+    setRoutes(prev => {
+      const next = prev.filter(r => r.id !== id);
+      try { localStorage.setItem('nexalus_am_routes', JSON.stringify(next)); } catch {}
+      return next;
+    });
     success('Deleted', 'Route removed.');
   };
 
   const handleDeleteVehicle = async (id: string) => {
-    if (!db) return;
-    await deleteDoc(doc(db, 'am_vehicles', id));
-    setVehicles(prev => prev.filter(v => v.id !== id));
+    if (db) {
+      try { await deleteDoc(doc(db, 'am_vehicles', id)); } catch {}
+    }
+    setVehicles(prev => {
+      const next = prev.filter(v => v.id !== id);
+      try { localStorage.setItem('nexalus_am_vehicles', JSON.stringify(next)); } catch {}
+      return next;
+    });
     success('Deleted', 'Vehicle removed.');
   };
 

@@ -41,7 +41,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
   activeConsole = 'master',
   onConsoleChange
 }) => {
-  const { isSuperAdmin, isAmAdmin, isInnovationsAdmin, currentUser } = useAuth();
+  const { isSuperAdmin, isAmAdmin, isInnovationsAdmin, isCA, currentUser } = useAuth();
   const location = useLocation();
 
   const isAmConsole = activeConsole === 'am-distributors' || isAmAdmin;
@@ -142,26 +142,45 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
               Overview &amp; Analytics
             </div>
             <div className="space-y-1">
-              <NavLink
-                to={getConsoleLink('/admin')}
-                end
-                onClick={onClose}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-bold transition-all ${
-                    isActive
-                      ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/20'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                  }`
-                }
-              >
-                <LayoutDashboard className="w-4 h-4" />
-                Dashboard Overview
-              </NavLink>
+              {!isCA && (
+                <NavLink
+                  to={getConsoleLink('/admin')}
+                  end
+                  onClick={onClose}
+                  className={({ isActive }) =>
+                    `flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-bold transition-all ${
+                      isActive
+                        ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/20'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    }`
+                  }
+                >
+                  <LayoutDashboard className="w-4 h-4" />
+                  Dashboard Overview
+                </NavLink>
+              )}
 
-
+              {(isSuperAdmin || isCA) && (
+                <NavLink
+                  to="/admin/ca-reports"
+                  onClick={onClose}
+                  className={({ isActive }) =>
+                    `flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-bold transition-all ${
+                      isActive
+                        ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-500/20'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    }`
+                  }
+                >
+                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                  <span>CA Reports &amp; Audit</span>
+                </NavLink>
+              )}
             </div>
           </div>
 
+          {!isCA && (
+          <>
           {/* 2. Catalog & Commercial Operations */}
           <div>
             <div className="px-3 text-[10px] font-black uppercase tracking-wider text-slate-400 mb-2">
@@ -498,6 +517,8 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
 
               </div>
             </div>
+          )}
+          </>
           )}
         </div>
 

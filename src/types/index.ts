@@ -67,7 +67,7 @@ export interface Product {
   updatedAt: string;
 }
 
-export type PaymentStatus = 'pending' | 'paid' | 'failed' | 'refunded';
+export type PaymentStatus = 'pending' | 'partial' | 'paid' | 'failed' | 'refunded';
 export type OrderInstallationStatus =
   | 'new'
   | 'confirmed'
@@ -145,6 +145,18 @@ export interface PlanOrder {
   }>;
   planSnapshot?: PlanSnapshot;
   paymentDetails?: PlanOrderPaymentDetails;
+  paidAmount?: number;
+  balanceDue?: number;
+  paymentHistory?: Array<{
+    id: string;
+    amount: number;
+    method: PlanOrderPaymentDetails['method'];
+    reference?: string;
+    notes?: string;
+    collectedAt: string;
+    collectedBy: string;
+    paymentType: 'full' | 'partial';
+  }>;
   receiptNumber?: string;
   notes?: string;
   adminRemarks?: string;
@@ -170,7 +182,7 @@ export interface PlanOrder {
 
 export interface AdminNotification {
   id: string;
-  type: 'order_created' | 'payment_collected' | 'order_status_changed';
+  type: 'order_created' | 'payment_collected' | 'order_status_changed' | 'support_ticket';
   title: string;
   message: string;
   orderId: string;
@@ -502,6 +514,7 @@ export type UserRole =
   | 'cp_plus_admin'
   | 'one_broadband_admin'
   | 'networking_admin'
+  | 'ca'
   | 'customer';
 
 export interface CustomerDeliveryAddress {
@@ -640,14 +653,35 @@ export interface StorageLocationRef {
   fridge: string;
 }
 
+export interface AmSupportTicketMessage {
+  id: string;
+  sender: 'admin' | 'retailer';
+  senderName: string;
+  text: string;
+  timestamp: string;
+}
+
+export interface AmSupportTicketStatusLog {
+  status: 'open' | 'in_progress' | 'resolved';
+  timestamp: string;
+  by?: string;
+  note?: string;
+}
+
 export interface AmSupportTicket {
   id: string;
   userId: string;
   businessName: string;
-  type: 'freezer_repair' | 'damaged_stock';
+  type: 'freezer_repair' | 'damaged_stock' | 'custom';
+  customIssueType?: string;
   description: string;
   status: 'open' | 'in_progress' | 'resolved';
   createdAt: string;
+  updatedAt?: string;
+  resolvedAt?: string;
+  retailerUnread?: boolean;
+  statusHistory?: AmSupportTicketStatusLog[];
+  messages?: AmSupportTicketMessage[];
 }
 
 export type UserProfile = AdminUser;
@@ -878,6 +912,11 @@ export interface ReceiptSettings {
   gstRate?: number;
   gstNumber?: string;
   gstInclusive?: boolean;
+  // Optional Bank Details for Tally-style Tax Invoice
+  bankName?: string;
+  bankBranch?: string;
+  bankAccountNo?: string;
+  bankIfsc?: string;
 }
 
 export interface PurchaseItem {

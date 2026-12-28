@@ -93,6 +93,7 @@ export const AdminOrdersPage: React.FC = () => {
   const [paymentReference, setPaymentReference] = useState('');
   const [paymentNotes, setPaymentNotes] = useState('');
   const [paymentCollectionDate, setPaymentCollectionDate] = useState('');
+  const [paymentTrackingMode, setPaymentTrackingMode] = useState<'full' | 'partial' | 'full_paid'>('full');
   const [isRecordingPayment, setIsRecordingPayment] = useState(false);
 
   // Modal State
@@ -167,8 +168,14 @@ export const AdminOrdersPage: React.FC = () => {
   }, []);
 
   const openPaymentModal = (order: PlanOrder) => {
+    const orderTotal = typeof order.price === 'number'
+      ? order.price
+      : parseFloat(String(order.price).replace(/[^0-9.]/g, '')) || 0;
+    const alreadyPaid = Number(order.paidAmount) || 0;
+    const remaining = Math.max(0, Number((orderTotal - alreadyPaid).toFixed(2)));
     setPaymentCandidate(order);
-    setPaymentAmount(order.price);
+    setPaymentTrackingMode(order.paymentStatus === 'paid' ? 'full_paid' : 'full');
+    setPaymentAmount(remaining > 0 ? remaining : orderTotal);
     setPaymentMethodSelect('cash');
     setPaymentReference('');
     setPaymentNotes('');
@@ -180,21 +187,22 @@ export const AdminOrdersPage: React.FC = () => {
     e.preventDefault();
     if (!paymentCandidate || !currentUser) return;
 
-    const enteredAmount = Number(paymentAmount) || 0;
     const orderExpectedAmount = typeof paymentCandidate.price === 'number'
       ? paymentCandidate.price
-      : Number(paymentCandidate.price) || 0;
+      : parseFloat(String(paymentCandidate.price).replace(/[^0-9.]/g, '')) || 0;
+    const alreadyPaid = Number(paymentCandidate.paidAmount) || 0;
+    const remainingDue = Math.max(0, Number((orderExpectedAmount - alreadyPaid).toFixed(2)));
+    const enteredAmount = paymentTrackingMode === 'full_paid'
+      ? (remainingDue > 0 ? remainingDue : orderExpectedAmount)
+      : (Number(paymentAmount) || 0);
 
-    if (enteredAmount <= 0) {
+    if (enteredAmount <= 0 && paymentCandidate.paymentStatus !== 'paid') {
       error('Validation Error', 'Please enter a valid positive collection amount.');
       return;
     }
 
-    if (enteredAmount < orderExpectedAmount) {
-      const confirmPartial = window.confirm(
-        `Warning: Collected amount (₹${enteredAmount}) is LESS than the order tariff (₹${orderExpectedAmount}). Do you still want to proceed with recording this payment?`
-      );
-      if (!confirmPartial) return;
+    if (paymentTrackingMode === 'partial' && remainingDue > 0 && enteredAmount >= remainingDue) {
+      // Auto-upgrade to full settlement if collected covers full remaining balance
     }
 
     setIsRecordingPayment(true);
@@ -206,7 +214,8 @@ export const AdminOrdersPage: React.FC = () => {
           method: paymentMethodSelect,
           reference: paymentReference.trim() || undefined,
           notes: paymentNotes.trim() || undefined,
-          collectionDate: paymentCollectionDate || undefined
+          collectionDate: paymentCollectionDate || undefined,
+          paymentType: paymentTrackingMode === 'partial' && enteredAmount < remainingDue ? 'partial' : 'full'
         },
         {
           uid: currentUser.uid,
@@ -216,9 +225,13 @@ export const AdminOrdersPage: React.FC = () => {
       );
 
       if (res.success) {
-        success('Payment Recorded', `Payment of ₹${enteredAmount} confirmed for Order #${paymentCandidate.id}. Receipt: ${res.receiptNumber}`);
+        const updatedOrder = res.order || paymentCandidate;
+        const modeLabel = updatedOrder.paymentStatus === 'paid' ? 'Full Paid' : 'Partial Payment';
+        success('Payment Recorded', `${modeLabel} (₹${enteredAmount}) recorded for Order #${paymentCandidate.id}. Generating Invoice ${res.receiptNumber}...`);
         setIsPaymentModalOpen(false);
         setPaymentCandidate(null);
+        // Automatically generate and open the invoice/receipt
+        openDocViewer(updatedOrder, 'paid_receipt');
       } else {
         error('Error', 'Could not record payment. Please try again.');
       }
@@ -490,7 +503,13 @@ export const AdminOrdersPage: React.FC = () => {
       order.planName.toLowerCase().includes(s) ||
       order.providerName.toLowerCase().includes(s);
 
-    const matchesStatus = statusFilter === 'all' || order.status === statusFilter;
+    const matchesStatus =
+      statusFilter === 'all' ||
+      (statusFilter === 'in_progress_group'
+        ? ['confirmed', 'processing', 'dispatched', 'installation_scheduled'].includes(order.status)
+        : statusFilter === 'active_group'
+        ? ['delivered', 'activated', 'converted'].includes(order.status)
+        : order.status === statusFilter);
     const matchesProvider =
       providerFilter === 'all' ||
       order.providerName.toLowerCase().includes(providerFilter.toLowerCase());
@@ -502,9 +521,11 @@ export const AdminOrdersPage: React.FC = () => {
   const totalCount = scopedOrders.length;
   const newCount = scopedOrders.filter((o) => o.status === 'new').length;
   const scheduledCount = scopedOrders.filter(
-    (o) => o.status === 'confirmed' || o.status === 'installation_scheduled'
+    (o) => ['confirmed', 'processing', 'dispatched', 'installation_scheduled'].includes(o.status)
   ).length;
-  const convertedCount = scopedOrders.filter((o) => o.status === 'converted').length;
+  const convertedCount = scopedOrders.filter(
+    (o) => ['delivered', 'activated', 'converted'].includes(o.status)
+  ).length;
   const cancelledCount = scopedOrders.filter((o) => o.status === 'cancelled').length;
 
   return (
@@ -554,48 +575,88 @@ export const AdminOrdersPage: React.FC = () => {
         </div>
       </div>
 
-      {/* KPI Cards */}
+      {/* KPI Cards (Clickable Status Filters) */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-        <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-xs">
+        <button
+          type="button"
+          onClick={() => setStatusFilter('all')}
+          className={`p-4 rounded-2xl bg-white border text-left transition-all cursor-pointer hover:shadow-md ${
+            statusFilter === 'all'
+              ? 'border-slate-900 ring-2 ring-slate-900/15 shadow-sm'
+              : 'border-slate-200 shadow-xs'
+          }`}
+        >
           <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
             Total Orders
           </div>
           <div className="text-2xl font-black text-slate-900 mt-1">{totalCount}</div>
           <div className="text-[10px] text-slate-400 mt-0.5">All time bookings</div>
-        </div>
+        </button>
 
-        <div className="p-4 rounded-2xl bg-white border border-blue-200 bg-blue-50/40 shadow-xs">
+        <button
+          type="button"
+          onClick={() => setStatusFilter(statusFilter === 'new' ? 'all' : 'new')}
+          className={`p-4 rounded-2xl bg-blue-50/40 border text-left transition-all cursor-pointer hover:shadow-md ${
+            statusFilter === 'new'
+              ? 'border-blue-600 ring-2 ring-blue-500/25 shadow-sm'
+              : 'border-blue-200 shadow-xs'
+          }`}
+        >
           <div className="text-[11px] font-bold text-blue-700 uppercase tracking-wider flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></span>
             New Bookings
           </div>
           <div className="text-2xl font-black text-blue-900 mt-1">{newCount}</div>
           <div className="text-[10px] text-blue-600 mt-0.5">Awaiting optical dispatch</div>
-        </div>
+        </button>
 
-        <div className="p-4 rounded-2xl bg-white border border-amber-200 bg-amber-50/40 shadow-xs">
+        <button
+          type="button"
+          onClick={() => setStatusFilter(statusFilter === 'in_progress_group' ? 'all' : 'in_progress_group')}
+          className={`p-4 rounded-2xl bg-amber-50/40 border text-left transition-all cursor-pointer hover:shadow-md ${
+            statusFilter === 'in_progress_group'
+              ? 'border-amber-600 ring-2 ring-amber-500/25 shadow-sm'
+              : 'border-amber-200 shadow-xs'
+          }`}
+        >
           <div className="text-[11px] font-bold text-amber-700 uppercase tracking-wider">
             Scheduled / In-Progress
           </div>
           <div className="text-2xl font-black text-amber-900 mt-1">{scheduledCount}</div>
           <div className="text-[10px] text-amber-600 mt-0.5">Technician line pulling</div>
-        </div>
+        </button>
 
-        <div className="p-4 rounded-2xl bg-white border border-emerald-200 bg-emerald-50/40 shadow-xs">
+        <button
+          type="button"
+          onClick={() => setStatusFilter(statusFilter === 'active_group' ? 'all' : 'active_group')}
+          className={`p-4 rounded-2xl bg-emerald-50/40 border text-left transition-all cursor-pointer hover:shadow-md ${
+            statusFilter === 'active_group'
+              ? 'border-emerald-600 ring-2 ring-emerald-500/25 shadow-sm'
+              : 'border-emerald-200 shadow-xs'
+          }`}
+        >
           <div className="text-[11px] font-bold text-emerald-700 uppercase tracking-wider">
             Active / Connected
           </div>
           <div className="text-2xl font-black text-emerald-900 mt-1">{convertedCount}</div>
           <div className="text-[10px] text-emerald-600 mt-0.5">Online & provisioned</div>
-        </div>
+        </button>
 
-        <div className="p-4 rounded-2xl bg-white border border-rose-200 bg-rose-50/40 shadow-xs col-span-2 sm:col-span-1">
+        <button
+          type="button"
+          onClick={() => setStatusFilter(statusFilter === 'cancelled' ? 'all' : 'cancelled')}
+          className={`p-4 rounded-2xl bg-rose-50/40 border text-left transition-all cursor-pointer hover:shadow-md col-span-2 sm:col-span-1 ${
+            statusFilter === 'cancelled'
+              ? 'border-rose-600 ring-2 ring-rose-500/25 shadow-sm'
+              : 'border-rose-200 shadow-xs'
+          }`}
+        >
           <div className="text-[11px] font-bold text-rose-700 uppercase tracking-wider">
             Cancelled
           </div>
           <div className="text-2xl font-black text-rose-900 mt-1">{cancelledCount}</div>
           <div className="text-[10px] text-rose-600 mt-0.5">Rejected or non-serviceable</div>
-        </div>
+        </button>
       </div>
 
       {/* Search & Filters */}
@@ -619,6 +680,8 @@ export const AdminOrdersPage: React.FC = () => {
           >
             <option value="all">All Statuses</option>
             <option value="new">New</option>
+            <option value="in_progress_group">Scheduled / In-Progress</option>
+            <option value="active_group">Active / Delivered / Connected</option>
             <option value="confirmed">Confirmed</option>
             <option value="processing">Processing</option>
             <option value="dispatched">Dispatched</option>
@@ -685,22 +748,21 @@ export const AdminOrdersPage: React.FC = () => {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1080px] text-left text-xs">
+            <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider font-extrabold text-[10px]">
                 <tr>
-                  <th className="px-3.5 py-3.5 w-[125px] whitespace-nowrap">Booking Time &amp; Date</th>
-                  <th className="px-3.5 py-3.5 min-w-[175px]">Customer</th>
-                  <th className="px-3.5 py-3.5 min-w-[195px]">
-                    {effectiveConsole === 'am-distributors' ? 'Order & Amount' : 'Plan & Tariff'}
+                  <th className="px-2.5 py-3">Customer</th>
+                  <th className="px-2.5 py-3">
+                    {effectiveConsole === 'am-distributors' ? 'Order, Date & Amount' : 'Plan, Date & Tariff'}
                   </th>
-                  <th className="px-3.5 py-3.5 min-w-[165px]">
+                  <th className="px-2.5 py-3">
                     {effectiveConsole === 'am-distributors' || effectiveConsole === 'nexalus-innovations'
                       ? 'Delivery Location'
                       : 'Installation Location'}
                   </th>
-                  <th className="px-3.5 py-3.5 min-w-[190px]">Assigned Vehicle &amp; Route</th>
-                  <th className="px-3.5 py-3.5 w-[165px]">Status</th>
-                  <th className="px-3.5 py-3.5 w-[115px] text-right whitespace-nowrap">Actions</th>
+                  <th className="px-2.5 py-3">Vehicle &amp; Route</th>
+                  <th className="px-2.5 py-3 w-[140px]">Status</th>
+                  <th className="px-2.5 py-3 w-[112px] text-right whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -725,37 +787,13 @@ export const AdminOrdersPage: React.FC = () => {
                       onClick={() => openEditModal(order)}
                       className="hover:bg-slate-50/70 transition-colors cursor-pointer align-top"
                     >
-                      {/* Booking Time & Date (Prominent time, no booking ID) */}
-                      <td className="px-3.5 py-3.5 whitespace-nowrap">
-                        <div className="font-extrabold text-slate-900 text-xs flex items-center gap-1.5">
-                          <Clock className="w-3.5 h-3.5 text-blue-600" />
-                          <span>
-                            {order.createdAt ? new Date(order.createdAt).toLocaleTimeString('en-IN', {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                              hour12: true
-                            }) : 'N/A'}
-                          </span>
-                        </div>
-                        <div className="text-[10px] text-slate-500 mt-0.5 flex items-center gap-1 font-medium">
-                          <Calendar className="w-3 h-3 text-slate-400" />
-                          <span>
-                            {order.createdAt ? new Date(order.createdAt).toLocaleDateString('en-IN', {
-                              day: 'numeric',
-                              month: 'short',
-                              year: 'numeric'
-                            }) : 'Recent'}
-                          </span>
-                        </div>
-                      </td>
-
                       {/* Customer Info */}
-                      <td className="px-3.5 py-3.5 max-w-[210px]">
+                      <td className="px-2.5 py-3 max-w-[175px]">
                         <div className="font-bold text-slate-900 flex items-center gap-1.5">
                           <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                          <span>{order.customerName}</span>
+                          <span className="truncate">{order.customerName}</span>
                         </div>
-                        <div className="flex items-center gap-2 mt-1">
+                        <div className="flex items-center gap-1.5 mt-1">
                           <a
                             href={`tel:${order.phone}`}
                             className="text-slate-600 hover:text-blue-600 flex items-center gap-1 font-semibold text-[11px]"
@@ -768,19 +806,19 @@ export const AdminOrdersPage: React.FC = () => {
                             href={`https://wa.me/91${order.phone.replace(/\D/g, '').slice(-10)}?text=Hello%20${encodeURIComponent(order.customerName)},%20this%20is%20Nexalus%20Innovations%20regarding%20your%20Broadband%20Plan%20Booking%20%23${order.id}%20for%20${encodeURIComponent(order.planName)}.`}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="p-1 rounded text-emerald-600 hover:bg-emerald-50 transition-colors"
+                            className="p-0.5 rounded text-emerald-600 hover:bg-emerald-50 transition-colors"
                             title="Chat on WhatsApp"
                           >
                             <MessageCircle className="w-3.5 h-3.5" />
                           </a>
                         </div>
-                        <div className="text-[11px] text-slate-500 mt-0.5 truncate max-w-[180px]">
+                        <div className="text-[11px] text-slate-500 mt-0.5 truncate max-w-[165px]" title={order.email}>
                           {order.email}
                         </div>
                       </td>
 
-                      {/* Plan & Tariff / FMCG Supply */}
-                      <td className="px-3.5 py-3.5 max-w-[230px]">
+                      {/* Plan & Tariff / FMCG Supply + Booking Date/Time */}
+                      <td className="px-2.5 py-3 max-w-[210px]">
                         <div className="font-bold text-slate-900 flex items-center gap-1.5">
                           {order.companyId === 'am-distributors' || order.brandId === 'am-distributors' ? (
                             <Package className="w-3.5 h-3.5 text-teal-600 shrink-0" />
@@ -789,35 +827,53 @@ export const AdminOrdersPage: React.FC = () => {
                           ) : (
                             <Wifi className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                           )}
-                          <span>
+                          <span className="line-clamp-2">
                             {order.companyId === 'am-distributors' || order.companyId === 'nexalus-innovations'
                               ? order.planName
                               : `${order.providerName} - ${order.planName}`}
                           </span>
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-bold text-[10px] border border-slate-200 whitespace-nowrap">
+                          <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-700 font-bold text-[10px] border border-slate-200 whitespace-nowrap">
                             {order.speed || 'Standard'}
                           </span>
                           <span className="font-extrabold text-slate-900 text-[11px] whitespace-nowrap">
                             ₹{order.price} <span className="text-[10px] font-normal text-slate-500">/{order.billingPeriod || 'unit'}</span>
                           </span>
                         </div>
+                        <div className="text-[10px] text-slate-500 mt-1 flex items-center gap-1.5 font-medium whitespace-nowrap">
+                          <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
+                          <span>
+                            {order.createdAt ? new Date(order.createdAt).toLocaleDateString('en-IN', {
+                              day: 'numeric',
+                              month: 'short',
+                              year: 'numeric'
+                            }) : 'Recent'}
+                          </span>
+                          <span>·</span>
+                          <span>
+                            {order.createdAt ? new Date(order.createdAt).toLocaleTimeString('en-IN', {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                              hour12: true
+                            }) : ''}
+                          </span>
+                        </div>
                       </td>
 
                       {/* Location */}
-                      <td className="px-3.5 py-3.5 max-w-[205px]">
+                      <td className="px-2.5 py-3 max-w-[165px]">
                         <div className="font-bold text-slate-800 flex items-center gap-1">
                           <MapPin className="w-3 h-3 text-rose-500 shrink-0" />
-                          <span>{order.city} ({order.pincode})</span>
+                          <span className="line-clamp-2">{order.city} ({order.pincode})</span>
                         </div>
-                        <div className="text-[11px] text-slate-500 mt-0.5 line-clamp-2 max-w-[200px]" title={order.address}>
+                        <div className="text-[11px] text-slate-500 mt-0.5 line-clamp-2 max-w-[160px]" title={order.address}>
                           {order.address}
                         </div>
                       </td>
 
                       {/* Assigned Vehicle & Route */}
-                      <td className="px-3.5 py-3.5 min-w-[190px]" onClick={e => e.stopPropagation()}>
+                      <td className="px-2.5 py-3 max-w-[165px]" onClick={e => e.stopPropagation()}>
                         <div className="space-y-1.5 text-xs">
                           <select
                             value={order.assignedVehicleId || ''}
@@ -842,7 +898,7 @@ export const AdminOrdersPage: React.FC = () => {
                                 error('Assign Failed', err.message || 'Could not assign vehicle.');
                               }
                             }}
-                            className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg border cursor-pointer outline-none w-full min-w-[165px] ${
+                            className={`text-[11px] font-bold px-2 py-1 rounded-lg border cursor-pointer outline-none w-full max-w-[148px] ${
                               order.assignedVehicleNumber
                                 ? 'bg-sky-50 text-sky-800 border-sky-200'
                                 : 'bg-slate-50 text-slate-600 border-slate-200'
@@ -874,13 +930,13 @@ export const AdminOrdersPage: React.FC = () => {
                                 error('Assign Failed', err.message || 'Could not assign sales person.');
                               }
                             }}
-                            className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg border cursor-pointer outline-none w-full min-w-[165px] ${
+                            className={`text-[11px] font-bold px-2 py-1 rounded-lg border cursor-pointer outline-none w-full max-w-[148px] ${
                               order.assignedSalesPersonName
                                 ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
                                 : 'bg-slate-50 text-slate-600 border-slate-200'
                             }`}
                           >
-                            <option value="">Assign Sales Person...</option>
+                            <option value="">Assign Sales...</option>
                             {amSalesPersons.map(sp => (
                               <option key={sp.id} value={sp.id}>
                                 {sp.name}{sp.phone ? ` (${sp.phone})` : ''}
@@ -888,29 +944,29 @@ export const AdminOrdersPage: React.FC = () => {
                             ))}
                           </select>
                           {order.assignedRouteName && (
-                            <div className="text-[11px] font-bold text-slate-800">
+                            <div className="text-[10px] font-bold text-slate-800 truncate">
                               Route: {order.assignedRouteName}
                             </div>
                           )}
                           {order.assignedSalesPersonName && (
-                            <div className="text-[10px] font-medium text-indigo-700">
-                              Sales: {order.assignedSalesPersonName}{order.assignedSalesPersonPhone ? ` (${order.assignedSalesPersonPhone})` : ''}
+                            <div className="text-[10px] font-medium text-indigo-700 truncate">
+                              Sales: {order.assignedSalesPersonName}
                             </div>
                           )}
                           {order.assignedEngineer && (
-                            <div className="text-[10px] font-medium text-emerald-700">
-                              Driver/Tech: {order.assignedEngineer}
+                            <div className="text-[10px] font-medium text-emerald-700 truncate">
+                              Driver: {order.assignedEngineer}
                             </div>
                           )}
                           <div className="text-[10px] text-slate-500 flex items-center gap-1">
-                            <Clock className="w-3 h-3 text-slate-400" />
-                            <span>{order.preferredSlot || 'Immediate'}</span>
+                            <Clock className="w-3 h-3 text-slate-400 shrink-0" />
+                            <span className="truncate">{order.preferredSlot || 'Immediate'}</span>
                           </div>
                         </div>
                       </td>
 
                       {/* Status */}
-                      <td className="px-3.5 py-3.5 w-[165px]" onClick={e => e.stopPropagation()}>
+                      <td className="px-2.5 py-3 w-[140px]" onClick={e => e.stopPropagation()}>
                         <div className="space-y-1.5">
                           <select
                             value={order.status}
@@ -986,48 +1042,88 @@ export const AdminOrdersPage: React.FC = () => {
                         </div>
                       </td>
 
-                      {/* Actions */}
-                      <td className="px-3.5 py-3.5 w-[115px] text-right whitespace-nowrap" onClick={e => e.stopPropagation()}>
-                        <div className="inline-flex items-center gap-1.5">
-
-
+                      {/* Actions (2-row compact cluster to avoid horizontal scroll) */}
+                      <td className="px-2.5 py-3 w-[112px] text-right whitespace-nowrap" onClick={e => e.stopPropagation()}>
+                        <div className="flex flex-col items-end gap-1.5">
                           <button
                             type="button"
-                            onClick={() => openDocViewer(order, 'booking_slip')}
-                            className="p-1.5 rounded-lg text-slate-700 hover:text-indigo-700 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 transition-colors cursor-pointer"
-                            title="Download / Print Booking Slip"
+                            onClick={() => openPaymentModal(order)}
+                            className={`w-full justify-center px-2 py-1 rounded-lg text-[10px] font-bold border transition-colors cursor-pointer inline-flex items-center gap-1 ${
+                              order.paymentStatus === 'paid'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                                : order.paymentStatus === 'partial'
+                                ? 'bg-amber-50 text-amber-700 border-amber-300 hover:bg-amber-100'
+                                : 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
+                            }`}
+                            title={
+                              order.paymentStatus === 'paid'
+                                ? 'Full Paid — View Payment & Invoice'
+                                : order.paymentStatus === 'partial'
+                                ? `Partial Payment (₹${order.paidAmount || 0} paid, ₹${order.balanceDue ?? 0} due) — Track Payment`
+                                : 'Track Payment (Full / Partial / Full Paid)'
+                            }
                           >
-                            <FileText className="w-3.5 h-3.5 text-indigo-600" />
+                            <CreditCard className="w-3 h-3 shrink-0" />
+                            <span>
+                              {order.paymentStatus === 'paid'
+                                ? 'Full Paid'
+                                : order.paymentStatus === 'partial'
+                                ? 'Partial'
+                                : 'Pay Track'}
+                            </span>
                           </button>
 
-                          {order.paymentStatus === 'paid' && (
+                          <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => openDocViewer(order, 'paid_receipt')}
-                              className="p-1.5 rounded-lg text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50 border border-emerald-200 hover:border-emerald-300 transition-colors cursor-pointer"
-                              title="Download / Print Paid Receipt"
+                              onClick={() =>
+                                openDocViewer(
+                                  order,
+                                  order.paymentStatus === 'paid' || order.paymentStatus === 'partial'
+                                    ? 'paid_receipt'
+                                    : 'booking_slip'
+                                )
+                              }
+                              className={`p-1 rounded-md border transition-colors cursor-pointer ${
+                                order.paymentStatus === 'paid'
+                                  ? 'text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50 border-emerald-200 hover:border-emerald-300'
+                                  : order.paymentStatus === 'partial'
+                                  ? 'text-amber-700 hover:text-amber-800 hover:bg-amber-50 border-amber-200 hover:border-amber-300'
+                                  : 'text-slate-700 hover:text-indigo-700 hover:bg-indigo-50 border-slate-200 hover:border-indigo-300'
+                              }`}
+                              title={
+                                order.paymentStatus === 'paid'
+                                  ? 'View / Print Paid Invoice'
+                                  : order.paymentStatus === 'partial'
+                                  ? 'View / Print Partial Payment Invoice'
+                                  : 'View / Print Booking Slip'
+                              }
                             >
-                              <Receipt className="w-3.5 h-3.5 text-emerald-600" />
+                              {order.paymentStatus === 'paid' || order.paymentStatus === 'partial' ? (
+                                <Receipt className="w-3.5 h-3.5" />
+                              ) : (
+                                <FileText className="w-3.5 h-3.5 text-indigo-600" />
+                              )}
                             </button>
-                          )}
 
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(order)}
-                            className="p-1.5 rounded-lg text-slate-600 hover:text-blue-700 hover:bg-blue-50 border border-transparent hover:border-blue-200 transition-colors"
-                            title="Edit Order / Change Status"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(order)}
+                              className="p-1 rounded-md text-slate-600 hover:text-blue-700 hover:bg-blue-50 border border-transparent hover:border-blue-200 transition-colors cursor-pointer"
+                              title="Edit Order / Change Status"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
 
-                          <button
-                            type="button"
-                            onClick={() => setDeleteCandidate(order)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition-colors"
-                            title="Delete Order"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteCandidate(order)}
+                              className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition-colors cursor-pointer"
+                              title="Delete Order"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </div>
                       </td>
                     </tr>
@@ -1266,7 +1362,8 @@ export const AdminOrdersPage: React.FC = () => {
               onChange={(e) => setOrderPaymentStatus(e.target.value as any)}
               options={[
                 { value: 'pending', label: 'Payment Pending' },
-                { value: 'paid', label: 'Paid & Confirmed' }
+                { value: 'partial', label: 'Partial Payment' },
+                { value: 'paid', label: 'Full Paid & Confirmed' }
               ]}
             />
           </div>
@@ -1373,126 +1470,238 @@ export const AdminOrdersPage: React.FC = () => {
         </div>
       </Modal>
 
-      {/* RECORD PAYMENT MODAL */}
+      {/* PAYMENT TRACKING MODAL */}
       <Modal
         isOpen={isPaymentModalOpen}
         onClose={() => setIsPaymentModalOpen(false)}
-        title="Record Payment Collection"
+        title="Payment Tracking & Auto-Invoice"
         subtitle={paymentCandidate ? `Order #${paymentCandidate.id} — ${paymentCandidate.customerName}` : ''}
       >
-        <form onSubmit={handleConfirmPayment} className="space-y-4">
-          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
-            <div className="flex justify-between font-bold text-slate-800">
-              <span>Broadband Plan:</span>
-              <span className="text-blue-700">{paymentCandidate?.providerName} - {paymentCandidate?.planName}</span>
-            </div>
-            <div className="flex justify-between text-slate-600">
-              <span>Customer:</span>
-              <span className="font-semibold text-slate-900">{paymentCandidate?.customerName} ({paymentCandidate?.phone})</span>
-            </div>
-            <div className="flex justify-between text-slate-600">
-              <span>Premises / Address:</span>
-              <span>{paymentCandidate?.address}, {paymentCandidate?.city} - {paymentCandidate?.pincode}</span>
-            </div>
-            <div className="flex justify-between text-slate-700 pt-2 border-t border-slate-200 font-extrabold text-sm">
-              <span>Agreed Tariff Rate:</span>
-              <span className="text-slate-900">₹{paymentCandidate?.price}</span>
-            </div>
-            <div className="flex justify-between text-amber-700 font-extrabold text-xs">
-              <span>Outstanding Balance:</span>
-              <span>₹{paymentCandidate?.price}</span>
-            </div>
-          </div>
+        {(() => {
+          const orderTotal = paymentCandidate
+            ? (typeof paymentCandidate.price === 'number'
+                ? paymentCandidate.price
+                : parseFloat(String(paymentCandidate.price).replace(/[^0-9.]/g, '')) || 0)
+            : 0;
+          const alreadyPaid = Number(paymentCandidate?.paidAmount) || (paymentCandidate?.paymentStatus === 'paid' ? orderTotal : 0);
+          const remainingDue = Math.max(0, Number((orderTotal - alreadyPaid).toFixed(2)));
+          const enteredNum = Number(paymentAmount) || 0;
+          const projectedBalance =
+            paymentTrackingMode === 'full_paid' || paymentTrackingMode === 'full'
+              ? 0
+              : Math.max(0, Number((remainingDue - enteredNum).toFixed(2)));
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Amount Received (INR) *
-              </label>
-              <Input
-                type="number"
-                value={paymentAmount}
-                onChange={e => setPaymentAmount(e.target.value)}
-                required
-              />
-            </div>
+          return (
+            <form onSubmit={handleConfirmPayment} className="space-y-4">
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+                <div className="flex justify-between font-bold text-slate-800">
+                  <span>Order / Plan:</span>
+                  <span className="text-blue-700">{paymentCandidate?.providerName} - {paymentCandidate?.planName}</span>
+                </div>
+                <div className="flex justify-between text-slate-600">
+                  <span>Customer:</span>
+                  <span className="font-semibold text-slate-900">{paymentCandidate?.customerName} ({paymentCandidate?.phone})</span>
+                </div>
+                <div className="flex justify-between text-slate-600">
+                  <span>Delivery / Premises:</span>
+                  <span className="text-right">{paymentCandidate?.address}, {paymentCandidate?.city} - {paymentCandidate?.pincode}</span>
+                </div>
+                <div className="flex justify-between text-slate-700 pt-2 border-t border-slate-200 font-extrabold text-sm">
+                  <span>Total Order Amount:</span>
+                  <span className="text-slate-900">₹{orderTotal.toLocaleString('en-IN')}</span>
+                </div>
+                {alreadyPaid > 0 && (
+                  <div className="flex justify-between text-emerald-700 font-bold text-xs">
+                    <span>Already Collected:</span>
+                    <span>₹{alreadyPaid.toLocaleString('en-IN')}</span>
+                  </div>
+                )}
+                <div className="flex justify-between text-amber-700 font-extrabold text-xs">
+                  <span>Remaining Balance Due:</span>
+                  <span>₹{remainingDue.toLocaleString('en-IN')}</span>
+                </div>
+              </div>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Collection Date *
-              </label>
-              <Input
-                type="date"
-                value={paymentCollectionDate}
-                onChange={e => setPaymentCollectionDate(e.target.value)}
-                required
-              />
-            </div>
-          </div>
+              {paymentCandidate?.paymentStatus !== 'paid' && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    Select Payment Tracking Option *
+                  </label>
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPaymentTrackingMode('full');
+                        setPaymentAmount(remainingDue > 0 ? remainingDue : orderTotal);
+                      }}
+                      className={`px-3 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                        paymentTrackingMode === 'full'
+                          ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      Full Payment
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPaymentTrackingMode('partial');
+                        if (Number(paymentAmount) >= remainingDue && remainingDue > 0) {
+                          setPaymentAmount(Math.round(remainingDue / 2));
+                        }
+                      }}
+                      className={`px-3 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                        paymentTrackingMode === 'partial'
+                          ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      Partial Payment
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPaymentTrackingMode('full_paid');
+                        setPaymentAmount(remainingDue > 0 ? remainingDue : orderTotal);
+                      }}
+                      className={`px-3 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                        paymentTrackingMode === 'full_paid'
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      Full Paid
+                    </button>
+                  </div>
+                </div>
+              )}
 
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              Payment Method *
-            </label>
-            <Select
-              value={paymentMethodSelect}
-              onChange={e => setPaymentMethodSelect(e.target.value as any)}
-              options={[
-                { value: 'cash', label: 'Cash on Delivery (Collected by Field Technician)' },
-                { value: 'upi_technician', label: 'UPI QR Code / PhonePe / GPay to Technician' },
-                { value: 'card_pos', label: 'Card Swipe / POS Terminal on Site' },
-                { value: 'bank_transfer', label: 'Bank Direct Transfer (NEFT/IMPS/RTGS)' }
-              ]}
-            />
-          </div>
+              {paymentCandidate?.paymentHistory && paymentCandidate.paymentHistory.length > 0 && (
+                <div className="p-3 rounded-xl bg-white border border-slate-200 space-y-1.5">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Payment History</div>
+                  {paymentCandidate.paymentHistory.map((h) => (
+                    <div key={h.id} className="flex items-center justify-between text-xs text-slate-700 border-t border-slate-100 pt-1">
+                      <span>{new Date(h.collectedAt).toLocaleString('en-IN')} · {h.method.replace('_', ' ')} ({h.paymentType})</span>
+                      <span className="font-bold text-emerald-700">₹{h.amount.toLocaleString('en-IN')}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
 
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              Transaction Reference / Cheque No / UPI UTR (Optional)
-            </label>
-            <Input
-              placeholder="e.g. UPI-1294819284 or CASH-REC-01"
-              value={paymentReference}
-              onChange={e => setPaymentReference(e.target.value)}
-            />
-          </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Amount Received (INR) *
+                  </label>
+                  <Input
+                    type="number"
+                    value={paymentAmount}
+                    onChange={e => setPaymentAmount(e.target.value)}
+                    disabled={paymentTrackingMode === 'full_paid' || paymentCandidate?.paymentStatus === 'paid'}
+                    required
+                  />
+                  {paymentTrackingMode === 'partial' && (
+                    <p className="text-[11px] font-semibold text-amber-700 mt-1">
+                      Balance after this payment: ₹{projectedBalance.toLocaleString('en-IN')}
+                    </p>
+                  )}
+                </div>
 
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              Internal Collection Remarks (Optional)
-            </label>
-            <TextArea
-              placeholder="e.g. Received full amount during site installation. Line tested & operational."
-              value={paymentNotes}
-              onChange={e => setPaymentNotes(e.target.value)}
-              rows={2}
-            />
-          </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Collection Date *
+                  </label>
+                  <Input
+                    type="date"
+                    value={paymentCollectionDate}
+                    onChange={e => setPaymentCollectionDate(e.target.value)}
+                    required
+                  />
+                </div>
+              </div>
 
-          <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-xs">
-            <strong>Authorized Officer:</strong> Recording as {currentUser?.displayName || currentUser?.email}. 
-            An official <strong>Paid Payment Receipt</strong> with verified number will be generated immediately.
-          </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Payment Method *
+                </label>
+                <Select
+                  value={paymentMethodSelect}
+                  onChange={e => setPaymentMethodSelect(e.target.value as any)}
+                  options={[
+                    { value: 'cash', label: 'Cash (Collected on Delivery / Field)' },
+                    { value: 'upi_technician', label: 'UPI QR Code / PhonePe / GPay' },
+                    { value: 'card_pos', label: 'Card Swipe / POS Terminal' },
+                    { value: 'bank_transfer', label: 'Bank Direct Transfer (NEFT/IMPS/RTGS)' }
+                  ]}
+                />
+              </div>
 
-          <div className="pt-2 flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setIsPaymentModalOpen(false)}
-              disabled={isRecordingPayment}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              isLoading={isRecordingPayment}
-              className="bg-emerald-600 hover:bg-emerald-700 shadow-md shadow-emerald-600/20"
-            >
-              Confirm &amp; Record Payment
-            </Button>
-          </div>
-        </form>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Transaction Reference / Cheque No / UPI UTR (Optional)
+                </label>
+                <Input
+                  placeholder="e.g. UPI-1294819284 or CASH-REC-01"
+                  value={paymentReference}
+                  onChange={e => setPaymentReference(e.target.value)}
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Internal Collection Remarks (Optional)
+                </label>
+                <TextArea
+                  placeholder="e.g. Partial advance collected / Full payment settled."
+                  value={paymentNotes}
+                  onChange={e => setPaymentNotes(e.target.value)}
+                  rows={2}
+                />
+              </div>
+
+              <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-xs">
+                <strong>Auto-Invoice Generation:</strong> Recording as {currentUser?.displayName || currentUser?.email}.
+                Once saved, the official <strong>Tax Invoice / Payment Receipt</strong> will be generated and opened automatically.
+              </div>
+
+              <div className="pt-2 flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsPaymentModalOpen(false)}
+                  disabled={isRecordingPayment}
+                >
+                  Cancel
+                </Button>
+                {paymentCandidate?.paymentStatus === 'paid' ? (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    onClick={() => {
+                      const target = paymentCandidate;
+                      setIsPaymentModalOpen(false);
+                      if (target) openDocViewer(target, 'paid_receipt');
+                    }}
+                    className="bg-emerald-600 hover:bg-emerald-700"
+                  >
+                    Open Generated Invoice
+                  </Button>
+                ) : (
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    isLoading={isRecordingPayment}
+                    className="bg-emerald-600 hover:bg-emerald-700 shadow-md shadow-emerald-600/20"
+                  >
+                    {paymentTrackingMode === 'partial'
+                      ? 'Save Partial Payment & Generate Invoice'
+                      : 'Mark Full Paid & Generate Invoice'}
+                  </Button>
+                )}
+              </div>
+            </form>
+          );
+        })()}
       </Modal>
 
       {/* DOCUMENT VIEWER MODAL */}

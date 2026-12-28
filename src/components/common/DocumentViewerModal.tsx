@@ -54,8 +54,12 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
 
   if (!isOpen || !order) return null;
 
-  const isPaid = activeType === 'paid_receipt' || order.paymentStatus === 'paid';
+  const isFullyPaid = order.paymentStatus === 'paid';
+  const isPartiallyPaid = order.paymentStatus === 'partial';
+  const isPaid = isFullyPaid;
   const isViewingReceipt = activeType === 'paid_receipt';
+  const paidAmountVal = Number(order.paidAmount ?? order.paymentDetails?.amount ?? 0);
+  const balanceDueVal = Number(order.balanceDue ?? 0);
   const docTitle = isViewingReceipt
     ? `Paid-Receipt-${order.receiptNumber || order.id}`
     : `Booking-Confirmation-${order.id}`;
@@ -97,7 +101,13 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
         {/* Modal Top Control Bar */}
         <div className="bg-[#0b1320] text-white px-6 py-3.5 flex items-center justify-between border-b border-slate-800">
           <div className="flex items-center gap-3">
-            <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${isPaid ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'}`}>
+            <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${
+              isPaid
+                ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                : isPartiallyPaid
+                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
+            }`}>
               <FileText className="w-5 h-5" />
             </div>
             <div>
@@ -105,18 +115,28 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
                 <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
                   Official Document Preview
                 </span>
-                <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${isPaid ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}`}>
-                  {isPaid ? 'Payment Confirmed' : 'Payment Pending'}
+                <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
+                  isPaid
+                    ? 'bg-emerald-500/20 text-emerald-300'
+                    : isPartiallyPaid
+                    ? 'bg-amber-500/20 text-amber-300'
+                    : 'bg-amber-500/20 text-amber-300'
+                }`}>
+                  {isPaid ? 'Payment Confirmed' : isPartiallyPaid ? 'Partially Paid' : 'Payment Pending'}
                 </span>
               </div>
               <h3 className="text-sm sm:text-base font-bold text-white tracking-tight">
-                {isPaid ? `Official Payment Receipt #${receiptNo}` : `Official Booking Confirmation #${order.id}`}
+                {isPaid
+                  ? `Official Payment Receipt #${receiptNo}`
+                  : isPartiallyPaid
+                  ? `Partial Payment Invoice #${receiptNo}`
+                  : `Official Booking Confirmation #${order.id}`}
               </h3>
             </div>
           </div>
 
-          {/* View Toggle Tabs if Paid */}
-          {order.paymentStatus === 'paid' && (
+          {/* View Toggle Tabs if Paid or Partial */}
+          {(order.paymentStatus === 'paid' || order.paymentStatus === 'partial') && (
             <div className="hidden sm:flex items-center bg-slate-900/90 border border-slate-700/80 rounded-xl p-1 gap-1">
               <button
                 type="button"
@@ -166,6 +186,12 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
 
         {/* Executive Document Canvas */}
         <div className="p-4 sm:p-6 overflow-y-auto bg-slate-100/80">
+          {isViewingReceipt ? (
+            <div
+              className="bg-white rounded-2xl shadow-lg border border-slate-200 overflow-hidden"
+              dangerouslySetInnerHTML={{ __html: generatePaidReceiptHtml(order, settings) }}
+            />
+          ) : (
           <div className="bg-white rounded-2xl shadow-lg border border-slate-200 overflow-hidden text-slate-800 font-sans">
             
             {/* 1. Deep Navy Header Section */}
@@ -218,7 +244,7 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
                         ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
                         : 'bg-amber-500/20 text-amber-300 border-amber-400/40'
                     }`}>
-                      {isPaid ? 'PAID & VERIFIED' : 'CONFIRMED — PAYMENT PENDING'}
+                      {isPaid ? 'PAID & VERIFIED' : isPartiallyPaid ? 'PARTIALLY PAID' : 'CONFIRMED — PAYMENT PENDING'}
                     </span>
                   </div>
                 </div>
@@ -398,7 +424,7 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
                         <span className="text-slate-600">Method:</span>
                         <strong className="text-slate-900 uppercase">{paymentModeLabel}</strong>
                       </div>
-                      {isPaid && (
+                      {(isPaid || isPartiallyPaid) && (
                         <div className="flex justify-between">
                           <span className="text-slate-600">Transaction Reference:</span>
                           <strong className="font-mono text-indigo-700">
@@ -408,8 +434,10 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
                       )}
                       <div className="flex justify-between">
                         <span className="text-slate-600">Status:</span>
-                        <strong className={`uppercase font-black ${isPaid ? 'text-emerald-700' : 'text-amber-700'}`}>
-                          {isPaid ? 'Settled & Verified' : 'Due Upon Installation'}
+                        <strong className={`uppercase font-black ${
+                          isPaid ? 'text-emerald-700' : isPartiallyPaid ? 'text-amber-700' : 'text-amber-700'
+                        }`}>
+                          {isPaid ? 'Settled & Verified' : isPartiallyPaid ? 'Partially Paid' : 'Due Upon Installation'}
                         </strong>
                       </div>
                       <div className="flex justify-between pt-1 border-t border-slate-200/70">
@@ -471,18 +499,26 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
                     )}
 
                     {/* Highlight Box */}
-                    <div className="pt-3 border-t border-slate-300">
-                      <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-3.5 flex justify-between items-center">
+                    <div className="pt-3 border-t border-slate-300 space-y-2">
+                      <div className={`border rounded-xl p-3.5 flex justify-between items-center ${
+                        isPartiallyPaid ? 'bg-amber-50 border-amber-200' : 'bg-indigo-50 border-indigo-200'
+                      }`}>
                         <div>
-                          <div className="text-[10px] font-black uppercase tracking-wider text-indigo-700">
-                            {isPaid ? 'Total Amount Paid' : 'Total Amount Payable'}
+                          <div className={`text-[10px] font-black uppercase tracking-wider ${
+                            isPartiallyPaid ? 'text-amber-800' : 'text-indigo-700'
+                          }`}>
+                            {isPaid ? 'Total Amount Paid' : isPartiallyPaid ? 'Amount Paid (Partial)' : 'Total Amount Payable'}
                           </div>
                           <div className="text-[11px] text-slate-500">
-                            {isPaid ? 'Fully Paid via ' + paymentModeLabel : 'Payable on Installation'}
+                            {isPaid
+                              ? 'Fully Paid via ' + paymentModeLabel
+                              : isPartiallyPaid
+                              ? `Order Total: ${priceFormatted} · Balance Due: ${formatIndianCurrency(balanceDueVal)}`
+                              : 'Payable on Installation'}
                           </div>
                         </div>
                         <div className="text-xl sm:text-2xl font-black text-slate-900 font-mono">
-                          {priceFormatted}
+                          {isPartiallyPaid ? formatIndianCurrency(paidAmountVal) : priceFormatted}
                         </div>
                       </div>
                     </div>
@@ -537,6 +573,7 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
             </div>
 
           </div>
+          )}
         </div>
 
         {/* Modal Bottom Actions */}

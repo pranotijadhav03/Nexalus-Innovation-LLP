@@ -38,6 +38,135 @@ import {
   Upload
 } from 'lucide-react';
 
+type DynamicColRole = 'srno' | 'name' | 'hsn' | 'qty' | 'rate' | 'mrp' | 'gst' | 'disc' | 'batch' | 'mfgexp' | 'amount';
+
+function detectHeaderColumnRole(text: string): DynamicColRole | null {
+  const t = text.replace(/[:.]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+  if (/^(sr\s*no|sl\s*no|s\s*no|#)$/.test(t)) return 'srno';
+  if (/^(particulars|description|description of goods|item name|item description|item|product|goods|material|particulars\/item description)$/.test(t)) return 'name';
+  if (/^(hsn|sac|hsn\/sac|hsn code|hsn \/ sac)$/.test(t)) return 'hsn';
+  if (/^(qty|quantity|billed qty|actual qty|qnty)$/.test(t)) return 'qty';
+  if (/^(rate|unit price|price|basic rate|rate \(incl of tax\)|unit cost)$/.test(t)) return 'rate';
+  if (/^(mrp|m r p)$/.test(t)) return 'mrp';
+  if (/^(gst|gst %|gst%|tax|tax %|igst)$/.test(t)) return 'gst';
+  if (/^(disc|disc %|disc%|discount)$/.test(t)) return 'disc';
+  if (/^(batch|batch no|lot no)$/.test(t)) return 'batch';
+  if (/^(mfg|exp|expiry|mfg\/exp|mfg\/exp dt|exp dt)$/.test(t)) return 'mfgexp';
+  if (/^(amount|total|net amount|taxable value|value|amt)$/.test(t)) return 'amount';
+  return null;
+}
+
+function parseDynamicColumnTable(
+  pageRows: Array<Array<{ x: number; str: string }>>,
+  docGstPercent: number
+): PurchaseItem[] {
+  const parseNum = (s?: string) => {
+    if (!s) return 0;
+    const m = s.match(/[\d,]+(?:\.\d+)?/);
+    return m ? Number(m[0].replace(/,/g, '')) || 0 : 0;
+  };
+
+  let columns: Array<{ role: DynamicColRole; x: number }> = [];
+  let inTable = false;
+  const items: PurchaseItem[] = [];
+
+  for (const row of pageRows) {
+    const rowText = row.map(c => c.str).join(' ').trim();
+    if (!rowText) continue;
+
+    // Detect header row (handles single-cell headers or adjacent split header cells)
+    const detected: Array<{ role: DynamicColRole; x: number }> = [];
+    for (const cell of row) {
+      const role = detectHeaderColumnRole(cell.str);
+      if (role && !detected.some(d => d.role === role)) {
+        detected.push({ role, x: cell.x });
+      }
+    }
+    const hasNameCol = detected.some(d => d.role === 'name');
+    const metricCols = detected.filter(d => ['hsn', 'qty', 'rate', 'mrp', 'gst', 'amount'].includes(d.role)).length;
+    if (hasNameCol && metricCols >= 2) {
+      columns = detected.sort((a, b) => a.x - b.x);
+      inTable = true;
+      continue;
+    }
+
+    if (!inTable || columns.length === 0) continue;
+
+    // Stop or skip summary/footer rows
+    if (/^(total|sub\s*total|grand\s*total|output\s*(?:cgst|sgst|igst)|cgst|sgst|igst|round\s*off|taxable\s*value|amount\s*chargeable|previous\s*balance|current\s*balance|e\.?\s*&\s*o\.?e)/i.test(rowText)) {
+      inTable = false;
+      continue;
+    }
+
+    // Attach Batch / Mfg-Expiry metadata lines to the most recent item
+    const lastItem = items[items.length - 1];
+    if (lastItem) {
+      const batchMatch = rowText.match(/\bBatch\s*:\s*([A-Z0-9\-\/]+)/i);
+      const mfgExpMatch = rowText.match(/Mfg\s*Dt\.?\s*:\s*([A-Za-z0-9\-\/]+).*?Expiry\s*:\s*([A-Za-z0-9\-\/]+)/i);
+      if (batchMatch || mfgExpMatch) {
+        if (batchMatch && !lastItem.batchNo) lastItem.batchNo = batchMatch[1].trim();
+        if (mfgExpMatch && !lastItem.mfgExpDate) {
+          lastItem.mfgExpDate = `${mfgExpMatch[1].trim()} - ${mfgExpMatch[2].trim()}`;
+        }
+        continue;
+      }
+    }
+
+    // Map each cell to its nearest header column by X-coordinate
+    const rowBuckets: Partial<Record<DynamicColRole, string[]>> = {};
+    for (const cell of row) {
+      let bestCol = columns[0];
+      let bestDist = Math.abs(cell.x - bestCol.x);
+      for (let c = 1; c < columns.length; c++) {
+        const dist = Math.abs(cell.x - columns[c].x);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestCol = columns[c];
+        }
+      }
+      if (!rowBuckets[bestCol.role]) rowBuckets[bestCol.role] = [];
+      rowBuckets[bestCol.role]!.push(cell.str);
+    }
+
+    const colVal = (role: DynamicColRole) => (rowBuckets[role] || []).join(' ').trim();
+    const nameText = colVal('name');
+    const qtyVal = parseNum(colVal('qty'));
+    const rateVal = parseNum(colVal('rate'));
+    const amountVal = parseNum(colVal('amount'));
+    const mrpVal = parseNum(colVal('mrp'));
+    const gstRaw = parseNum(colVal('gst'));
+    const discVal = parseNum(colVal('disc'));
+    const hsnVal = (colVal('hsn').match(/\d{4,8}/) || [])[0] || '';
+    const batchVal = colVal('batch');
+    const mfgExpVal = colVal('mfgexp');
+
+    const isItemLine = (qtyVal > 0 || rateVal > 0 || amountVal > 0) && Boolean(nameText);
+    if (isItemLine) {
+      const qty = qtyVal || 1;
+      const taxable = amountVal || qty * rateVal;
+      const unitCost = discVal > 0 && taxable > 0 ? Number((taxable / qty).toFixed(2)) : (rateVal || Number((taxable / qty).toFixed(2)));
+      const gstPct = gstRaw || docGstPercent;
+      const totalCost = gstPct > 0 && amountVal > 0 && !gstRaw ? Number((taxable * (1 + gstPct / 100)).toFixed(2)) : taxable;
+      items.push({
+        itemName: nameText,
+        ...(hsnVal ? { hsnCode: hsnVal } : {}),
+        ...(mrpVal > 0 ? { mrp: mrpVal } : {}),
+        ...(batchVal ? { batchNo: batchVal } : {}),
+        ...(mfgExpVal ? { mfgExpDate: mfgExpVal } : {}),
+        taxPercent: gstPct,
+        quantity: qty,
+        unitCost,
+        totalCost
+      });
+    } else if (lastItem && nameText && !qtyVal && !rateVal && !amountVal && !/^\d+$/.test(nameText)) {
+      // Multi-line wrapped item description continuation
+      lastItem.itemName = `${lastItem.itemName} ${nameText}`.replace(/\s+/g, ' ').trim();
+    }
+  }
+
+  return items;
+}
+
 export const AdminPurchasesPage: React.FC = () => {
   const { isAmAdmin, isInnovationsAdmin } = useAuth();
   const outletCtx = useOutletContext<AdminOutletContext>();
@@ -314,6 +443,7 @@ export const AdminPurchasesPage: React.FC = () => {
       const buffer = await file.arrayBuffer();
       const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
       const extractedLines: string[] = [];
+      const allPageRows: Array<Array<{ x: number; str: string }>> = [];
       for (let i = 1; i <= pdf.numPages; i++) {
         const page = await pdf.getPage(i);
         const content = await page.getTextContent();
@@ -339,6 +469,7 @@ export const AdminPurchasesPage: React.FC = () => {
         rowGroups.sort((a, b) => b.y - a.y);
         for (const group of rowGroups) {
           group.cells.sort((a, b) => a.x - b.x);
+          allPageRows.push(group.cells);
           extractedLines.push(group.cells.map(c => c.str).join(' '));
         }
       }
@@ -346,7 +477,7 @@ export const AdminPurchasesPage: React.FC = () => {
       // Auto-extract Invoice No, Supplier Name & GSTIN from header lines
       const fullText = extractedLines.join('\n');
       const invLineMatch = fullText.match(/Invoice\s*No\.?[^\n]*\n\s*([A-Z0-9][A-Z0-9\/\-]{2,25})/i);
-      const invInlineMatch = fullText.match(/Invoice\s*No\.?\s*[:\-]+\s*([A-Z0-9][A-Z0-9\/\-]{2,25})/i);
+      const invInlineMatch = fullText.match(/Invoice\s*No\.?\s*[:\-]*\s*([A-Z0-9][A-Z0-9\/\-]{2,25})/i);
       const rawInv = (invInlineMatch?.[1] || invLineMatch?.[1] || '').trim();
       if (rawInv && !/^(dated|date|ref|reference)$/i.test(rawInv)) {
         setBillNumber(rawInv);
@@ -357,16 +488,17 @@ export const AdminPurchasesPage: React.FC = () => {
       }
       if (!supplierName.trim()) {
         const labeledSupplier = fullText.match(/(?:supplier|vendor|from|billed\s*by|m\/s)\s*[:\-]?\s*([A-Za-z0-9\s&.,'()-]{3,60})/i);
-        if (labeledSupplier?.[1]) {
+        if (labeledSupplier?.[1] && !/jurisdiction|invoice|dated/i.test(labeledSupplier[1])) {
           setSupplierName(labeledSupplier[1].trim());
         } else {
           const headerLine = extractedLines
-            .slice(0, 6)
+            .slice(0, 12)
             .map(l => l.replace(/\s*[-–—]\s*(tax\s*invoice|invoice|bill|challan).*$/i, '').trim())
             .find(
               l =>
                 l.length >= 3 &&
-                !/^(tax\s*invoice|invoice|bill|date|gstin|sr\.?\s*no|\(original)/i.test(l) &&
+                !/^(tax\s*invoice|invoice|bill|date|dated|gstin|sr\.?\s*no|\(original|subject\s*to\b|e-way|ack\s*no|irn\b)/i.test(l) &&
+                !/jurisdiction/i.test(l) &&
                 !/^\d+[.)]/.test(l)
             );
           if (headerLine) {
@@ -375,12 +507,20 @@ export const AdminPurchasesPage: React.FC = () => {
         }
       }
 
-      // Join wrapped Tally continuation lines (e.g. "3 Premium Cup..." followed by "21050000 5 % 40.00 10 Box 154.23 1,542.29")
+      // Detect document-level CGST/SGST/IGST % for Tally invoices without per-row GST %
+      const cgstMatch = fullText.match(/(?:output\s*)?cgst\s*@?\s*(\d+(?:\.\d+)?)\s*%/i);
+      const sgstMatch = fullText.match(/(?:output\s*)?sgst\s*@?\s*(\d+(?:\.\d+)?)\s*%/i);
+      const igstMatch = fullText.match(/(?:output\s*)?igst\s*@?\s*(\d+(?:\.\d+)?)\s*%/i);
+      const docGstPercent = igstMatch
+        ? Number(igstMatch[1]) || 0
+        : (cgstMatch ? Number(cgstMatch[1]) || 0 : 0) + (sgstMatch ? Number(sgstMatch[1]) || 0 : 0);
+
+      // Join wrapped Tally continuation lines (e.g. "1 Packaging Drinking" + "Water - 1ltr 22011010 600 BOX 77.00 BOX 4.76 % 44,000.88")
       const mergedLines: string[] = [];
       for (let i = 0; i < extractedLines.length; i++) {
         const cur = extractedLines[i].trim();
         const next = (extractedLines[i + 1] || '').trim();
-        if (/^\d+\s+[A-Za-z]/.test(cur) && !/\d[\d,]*\.\d{2}$/.test(cur) && /\b\d{4,8}\s+\d+(?:\.\d+)?\s*%/.test(next)) {
+        if (/^\d+\s+[A-Za-z]/.test(cur) && !/\d[\d,]*\.\d{2}$/.test(cur) && /\b\d{4,8}\s+\d+(?:\.\d+)?/.test(next)) {
           mergedLines.push(`${cur} ${next}`);
           i++;
         } else {
@@ -390,11 +530,29 @@ export const AdminPurchasesPage: React.FC = () => {
 
       const parseNum = (s?: string) => (s ? Number(s.replace(/,/g, '')) || 0 : 0);
       const parsedItems: PurchaseItem[] = [];
-      for (const line of mergedLines) {
-        if (/^(sr\.?\s*no|total|cgst|sgst|igst|round\s*off|taxable|amount\s*chargeable|previous\s*balance|current\s*balance)/i.test(line)) {
+      const attachBatchAndDates = (startIdx: number, target: PurchaseItem) => {
+        for (let k = startIdx + 1; k < Math.min(startIdx + 4, mergedLines.length); k++) {
+          const sub = mergedLines[k];
+          if (/^\d+\s+[A-Za-z]/.test(sub) || /^(total|output\s*(cgst|sgst|igst)|cgst|sgst|igst|round\s*off)/i.test(sub)) {
+            break;
+          }
+          const batchMatch = sub.match(/\bBatch\s*:\s*([A-Z0-9\-\/]+)/i);
+          if (batchMatch && !target.batchNo) {
+            target.batchNo = batchMatch[1].trim();
+          }
+          const mfgExpMatch = sub.match(/Mfg\s*Dt\.?\s*:\s*([A-Za-z0-9\-\/]+).*?Expiry\s*:\s*([A-Za-z0-9\-\/]+)/i);
+          if (mfgExpMatch && !target.mfgExpDate) {
+            target.mfgExpDate = `${mfgExpMatch[1].trim()} - ${mfgExpMatch[2].trim()}`;
+          }
+        }
+      };
+
+      for (let idx = 0; idx < mergedLines.length; idx++) {
+        const line = mergedLines[idx];
+        if (/^(sr\.?\s*no|sl\.?\s*no|total|output\s*(cgst|sgst|igst)|cgst|sgst|igst|round\s*off|taxable|amount\s*chargeable|previous\s*balance|current\s*balance|batch\s*:|mfg\s*dt)/i.test(line)) {
           continue;
         }
-        // 1. Tally Invoice row: SrNo Particulars HSN(4-8 digits) GST% [MRP] Qty [Unit] Rate Amount
+        // 1. Tally Invoice row (with inline GST %): SrNo Particulars HSN(4-8 digits) GST% [MRP] Qty [Unit] Rate Amount
         const tallyMatch = line.match(
           /^(\d+)\s+(.+?)\s+(\d{4,8})\s+(\d+(?:\.\d+)?)\s*%\s+(?:([\d,]+\.\d{2})\s+)?(\d+(?:\.\d+)?)\s*(?:Box|BAG|Nos|Pcs|Tub|Carton|Ltr|Kg|Unit|Units|Pack|Jar)?\s+([\d,]+(?:\.\d+)?)\s+([\d,]+(?:\.\d+)?)$/i
         );
@@ -407,7 +565,7 @@ export const AdminPurchasesPage: React.FC = () => {
           const rate = parseNum(tallyMatch[7]);
           const amount = parseNum(tallyMatch[8]) || qty * rate;
           if (itemName && qty > 0) {
-            parsedItems.push({
+            const entry: PurchaseItem = {
               itemName,
               hsnCode,
               taxPercent: gstPct,
@@ -415,33 +573,77 @@ export const AdminPurchasesPage: React.FC = () => {
               quantity: qty,
               unitCost: rate,
               totalCost: amount
-            });
+            };
+            attachBatchAndDates(idx, entry);
+            parsedItems.push(entry);
             continue;
           }
         }
 
-        // 2. Generic PDF row fallback: "Item Name 10 Box 450 4,500"
-        const match = line.match(/^(?:\d+[.)]?\s*)?([A-Za-z][A-Za-z0-9\s\-\/()&.]{2,55}?)\s+(\d+(?:\.\d+)?)\s+(?:pcs|box|nos|bag|tub|carton|ltr|kg)?\s*([\d,]+(?:\.\d+)?)(?:\s+([\d,]+(?:\.\d+)?))?$/i);
-        if (match) {
-          const itemName = match[1].trim();
-          const qty = parseNum(match[2]) || 1;
-          const rate = parseNum(match[3]);
-          const amount = parseNum(match[4]) || qty * rate;
-          if (itemName && qty > 0 && rate > 0 && !/total|gst|tax|amount|date|invoice|bill|balance|cgst|sgst/i.test(itemName)) {
-            parsedItems.push({
+        // 2. Tally Invoice row (with Unit & optional Disc %, bottom CGST/SGST): SrNo Particulars HSN Qty [Unit] Rate [Unit] [Disc%] Amount
+        const tallyDiscMatch = line.match(
+          /^(\d+)\s+(.+?)\s+(\d{4,8})\s+(\d+(?:\.\d+)?)\s*(?:Box|BAG|Nos|Pcs|Tub|Carton|Ltr|Kg|Unit|Units|Pack|Jar)?\s+([\d,]+\.\d{2})\s*(?:Box|BAG|Nos|Pcs|Tub|Carton|Ltr|Kg|Unit|Units|Pack|Jar)?\s+(?:(\d+(?:\.\d+)?)\s*%\s+)?([\d,]+\.\d{2})$/i
+        );
+        if (tallyDiscMatch) {
+          const itemName = tallyDiscMatch[2].trim();
+          const hsnCode = tallyDiscMatch[3].trim();
+          const qty = parseNum(tallyDiscMatch[4]) || 1;
+          const rate = parseNum(tallyDiscMatch[5]);
+          const discPct = parseNum(tallyDiscMatch[6]);
+          const taxableAmount = parseNum(tallyDiscMatch[7]) || qty * rate;
+          const effectiveUnitCost = discPct > 0 ? Number((taxableAmount / qty).toFixed(2)) : rate;
+          const gstPct = docGstPercent;
+          const totalWithTax = gstPct > 0 ? Number((taxableAmount * (1 + gstPct / 100)).toFixed(2)) : taxableAmount;
+          if (itemName && qty > 0) {
+            const entry: PurchaseItem = {
               itemName,
+              hsnCode,
+              taxPercent: gstPct,
               quantity: qty,
-              unitCost: rate,
-              taxPercent: 0,
-              totalCost: amount
-            });
+              unitCost: effectiveUnitCost,
+              totalCost: totalWithTax
+            };
+            attachBatchAndDates(idx, entry);
+            parsedItems.push(entry);
+            continue;
           }
         }
       }
 
-      if (parsedItems.length > 0) {
-        setItems(parsedItems);
-        success('PDF Parsed & Attached', `Extracted ${parsedItems.length} item(s) from ${file.name}. Review details & click Save to assign locations.`);
+      // 2. Dynamic Column-Header Parser fallback (handles any digital PDF column order & multi-line wraps)
+      let finalItems = parsedItems;
+      if (finalItems.length === 0) {
+        finalItems = parseDynamicColumnTable(allPageRows, docGstPercent);
+      }
+
+      // 3. Generic single-line PDF row fallback
+      if (finalItems.length === 0) {
+        for (const line of mergedLines) {
+          if (/^(sr\.?\s*no|sl\.?\s*no|total|output\s*(cgst|sgst|igst)|cgst|sgst|igst|round\s*off|taxable|amount\s*chargeable|previous\s*balance|current\s*balance|batch\s*:|mfg\s*dt)/i.test(line)) {
+            continue;
+          }
+          const match = line.match(/^(?:\d+[.)]?\s*)?([A-Za-z][A-Za-z0-9\s\-\/()&.]{2,55}?)\s+(\d+(?:\.\d+)?)\s+(?:pcs|box|nos|bag|tub|carton|ltr|kg)?\s*([\d,]+(?:\.\d+)?)(?:\s+([\d,]+(?:\.\d+)?))?$/i);
+          if (match) {
+            const itemName = match[1].trim();
+            const qty = parseNum(match[2]) || 1;
+            const rate = parseNum(match[3]);
+            const amount = parseNum(match[4]) || qty * rate;
+            if (itemName && qty > 0 && rate > 0 && !/total|gst|tax|amount|date|invoice|bill|balance|cgst|sgst/i.test(itemName)) {
+              finalItems.push({
+                itemName,
+                quantity: qty,
+                unitCost: rate,
+                taxPercent: 0,
+                totalCost: amount
+              });
+            }
+          }
+        }
+      }
+
+      if (finalItems.length > 0) {
+        setItems(finalItems);
+        success('PDF Parsed & Attached', `Extracted ${finalItems.length} item(s) from ${file.name}. Review details & click Save to assign locations.`);
       } else {
         success('PDF Attached', `${file.name} attached. Enter or verify line items below.`);
       }
@@ -950,10 +1152,10 @@ export const AdminPurchasesPage: React.FC = () => {
               </Button>
             </div>
 
-            <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+            <div className="space-y-2.5 max-h-64 overflow-y-auto overflow-x-hidden pr-1">
               {items.map((row, idx) => (
-                <div key={idx} className="p-3 rounded-xl border border-slate-200 bg-slate-50 grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
-                  <div className="sm:col-span-4">
+                <div key={idx} className="p-3 rounded-xl border border-slate-200 bg-slate-50 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                  <div className="sm:col-span-6">
                     <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
                       Catalog Product / Item Name
                     </label>
@@ -1027,41 +1229,6 @@ export const AdminPurchasesPage: React.FC = () => {
                       }
                     />
                   </div>
-                  <div className="sm:col-span-2 flex items-center justify-between gap-1 pb-1">
-                    <label className="cursor-pointer inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-[10px] font-bold text-slate-700">
-                      {itemImages[idx] ? (
-                        <img src={itemImages[idx]} alt="thumb" className="w-4 h-4 rounded object-cover" />
-                      ) : (
-                        <span>+ Img</span>
-                      )}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={e => {
-                          const file = e.target.files?.[0];
-                          if (!file) return;
-                          const reader = new FileReader();
-                          reader.onload = () => {
-                            if (typeof reader.result === 'string') {
-                              setItemImages(prev => ({ ...prev, [idx]: reader.result as string }));
-                            }
-                          };
-                          reader.readAsDataURL(file);
-                        }}
-                      />
-                    </label>
-                    <span className="text-xs font-black text-slate-900">₹{row.totalCost.toLocaleString('en-IN')}</span>
-                    {items.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => setItems(prev => prev.filter((_, i) => i !== idx))}
-                        className="p-1 text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
                   <div className="sm:col-span-12 grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-200/70">
                     <Input
                       label="HSN/SAC"
@@ -1103,6 +1270,47 @@ export const AdminPurchasesPage: React.FC = () => {
                         setItems(prev => prev.map((it, i) => (i === idx ? { ...it, mfgExpDate: e.target.value } : it)))
                       }
                     />
+                  </div>
+                  <div className="sm:col-span-12 flex items-center justify-between gap-2 pt-2 border-t border-slate-200/70">
+                    <label className="cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-[11px] font-bold text-slate-700">
+                      {itemImages[idx] ? (
+                        <img src={itemImages[idx]} alt="thumb" className="w-4 h-4 rounded object-cover" />
+                      ) : (
+                        <span>+ Add Item Image</span>
+                      )}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={e => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          const reader = new FileReader();
+                          reader.onload = () => {
+                            if (typeof reader.result === 'string') {
+                              setItemImages(prev => ({ ...prev, [idx]: reader.result as string }));
+                            }
+                          };
+                          reader.readAsDataURL(file);
+                        }}
+                      />
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-semibold text-slate-500">Line Total:</span>
+                      <span className="text-xs font-black text-slate-900 whitespace-nowrap">
+                        ₹{row.totalCost.toLocaleString('en-IN')}
+                      </span>
+                      {items.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setItems(prev => prev.filter((_, i) => i !== idx))}
+                          className="p-1 text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
+                          title="Remove Row"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               ))}

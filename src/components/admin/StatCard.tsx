@@ -73,7 +73,7 @@ export const StatCard: React.FC<StatCardProps> = ({
   }
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs hover:shadow-md transition-shadow">
+    <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs hover:shadow-md transition-shadow h-full flex flex-col justify-between">
       <div className="flex items-center justify-between gap-3">
         <div>
           <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">
