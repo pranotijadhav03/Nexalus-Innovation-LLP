@@ -38,7 +38,7 @@ import {
   Upload
 } from 'lucide-react';
 
-type DynamicColRole = 'srno' | 'name' | 'hsn' | 'qty' | 'rate' | 'mrp' | 'gst' | 'disc' | 'batch' | 'mfgexp' | 'amount';
+type DynamicColRole = 'srno' | 'name' | 'hsn' | 'qty' | 'rate' | 'mrp' | 'gst' | 'cgst' | 'sgst' | 'taxamt' | 'disc' | 'batch' | 'mfgexp' | 'amount';
 
 function detectHeaderColumnRole(text: string): DynamicColRole | null {
   const t = text.replace(/[:.]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -48,7 +48,10 @@ function detectHeaderColumnRole(text: string): DynamicColRole | null {
   if (/^(qty|quantity|billed qty|actual qty|qnty)$/.test(t)) return 'qty';
   if (/^(rate|unit price|price|basic rate|rate \(incl of tax\)|unit cost)$/.test(t)) return 'rate';
   if (/^(mrp|m r p)$/.test(t)) return 'mrp';
-  if (/^(gst|gst %|gst%|tax|tax %|igst)$/.test(t)) return 'gst';
+  if (/^(cgst|cgst %|cgst%|central tax|c gst)$/.test(t)) return 'cgst';
+  if (/^(sgst|sgst %|sgst%|state tax|utgst|s gst)$/.test(t)) return 'sgst';
+  if (/^(gst|gst %|gst%|tax|tax %|igst|igst %|gst rate|tax rate|gst \(%\))$/.test(t)) return 'gst';
+  if (/^(tax amt|tax amount|gst amt|gst amount|igst amt|cgst amt|sgst amt)$/.test(t)) return 'taxamt';
   if (/^(disc|disc %|disc%|discount)$/.test(t)) return 'disc';
   if (/^(batch|batch no|lot no)$/.test(t)) return 'batch';
   if (/^(mfg|exp|expiry|mfg\/exp|mfg\/exp dt|exp dt)$/.test(t)) return 'mfgexp';
@@ -83,7 +86,7 @@ function parseDynamicColumnTable(
       }
     }
     const hasNameCol = detected.some(d => d.role === 'name');
-    const metricCols = detected.filter(d => ['hsn', 'qty', 'rate', 'mrp', 'gst', 'amount'].includes(d.role)).length;
+    const metricCols = detected.filter(d => ['hsn', 'qty', 'rate', 'mrp', 'gst', 'cgst', 'sgst', 'taxamt', 'amount'].includes(d.role)).length;
     if (hasNameCol && metricCols >= 2) {
       columns = detected.sort((a, b) => a.x - b.x);
       inTable = true;
@@ -134,7 +137,22 @@ function parseDynamicColumnTable(
     const rateVal = parseNum(colVal('rate'));
     const amountVal = parseNum(colVal('amount'));
     const mrpVal = parseNum(colVal('mrp'));
-    const gstRaw = parseNum(colVal('gst'));
+    const gstCellText = colVal('gst');
+    const gstPctMatch = gstCellText.match(/(\d+(?:\.\d+)?)\s*%/);
+    const cgstCellText = colVal('cgst');
+    const sgstCellText = colVal('sgst');
+    const cgstMatch = cgstCellText.match(/(\d+(?:\.\d+)?)\s*%/);
+    const sgstMatch = sgstCellText.match(/(\d+(?:\.\d+)?)\s*%/);
+    const cgstVal = cgstMatch ? Number(cgstMatch[1]) || 0 : parseNum(cgstCellText);
+    const sgstVal = sgstMatch ? Number(sgstMatch[1]) || 0 : parseNum(sgstCellText);
+    const taxAmtVal = parseNum(colVal('taxamt'));
+    const gstRawFromCol = gstPctMatch ? Number(gstPctMatch[1]) || 0 : parseNum(gstCellText);
+    const gstRaw =
+      gstRawFromCol > 0 && gstRawFromCol <= 40
+        ? gstRawFromCol
+        : cgstVal > 0 || sgstVal > 0
+        ? (cgstMatch || sgstMatch || (cgstVal <= 20 && sgstVal <= 20) ? Number((cgstVal + sgstVal).toFixed(2)) : 0)
+        : 0;
     const discVal = parseNum(colVal('disc'));
     const hsnVal = (colVal('hsn').match(/\d{4,8}/) || [])[0] || '';
     const batchVal = colVal('batch');
@@ -144,9 +162,23 @@ function parseDynamicColumnTable(
     if (isItemLine) {
       const qty = qtyVal || 1;
       const taxable = amountVal || qty * rateVal;
-      const unitCost = discVal > 0 && taxable > 0 ? Number((taxable / qty).toFixed(2)) : (rateVal || Number((taxable / qty).toFixed(2)));
-      const gstPct = gstRaw || docGstPercent;
-      const totalCost = gstPct > 0 && amountVal > 0 && !gstRaw ? Number((taxable * (1 + gstPct / 100)).toFixed(2)) : taxable;
+      const isAmountTaxInclusive = rateVal > 0 && amountVal > qty * rateVal * 1.005;
+      const unitCost = isAmountTaxInclusive
+        ? rateVal
+        : (discVal > 0 && taxable > 0 ? Number((taxable / qty).toFixed(2)) : (rateVal || Number((taxable / qty).toFixed(2))));
+      let gstPct = gstRaw || docGstPercent;
+      if (!gstPct && taxAmtVal > 0 && taxable > 0) {
+        gstPct = Number(((taxAmtVal / taxable) * 100).toFixed(1));
+      }
+      if (!gstPct && !cgstMatch && !sgstMatch && (cgstVal > 20 || sgstVal > 20) && taxable > 0) {
+        gstPct = Number((((cgstVal + sgstVal) / taxable) * 100).toFixed(1));
+      }
+      if (!gstPct && isAmountTaxInclusive && rateVal > 0) {
+        gstPct = Number((((amountVal / (qty * rateVal)) - 1) * 100).toFixed(1));
+      }
+      const totalCost = isAmountTaxInclusive
+        ? amountVal
+        : (gstPct > 0 && amountVal > 0 ? Number((taxable * (1 + gstPct / 100)).toFixed(2)) : taxable);
       items.push({
         itemName: nameText,
         ...(hsnVal ? { hsnCode: hsnVal } : {}),
@@ -211,6 +243,7 @@ export const AdminPurchasesPage: React.FC = () => {
   const [attachmentName, setAttachmentName] = useState('');
   const [attachmentDataUrl, setAttachmentDataUrl] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const isSavingRef = React.useRef(false);
 
   // Large Location Assignment Modal State
   const [isLocationAssignOpen, setIsLocationAssignOpen] = useState(false);
@@ -225,6 +258,8 @@ export const AdminPurchasesPage: React.FC = () => {
   const [locFridge, setLocFridge] = useState('');
   const [newGodownInline, setNewGodownInline] = useState('');
   const [newFridgeInline, setNewFridgeInline] = useState('');
+  const [inlineDefaultAreaId, setInlineDefaultAreaId] = useState('');
+  const [isDefaultPickerOpen, setIsDefaultPickerOpen] = useState(false);
 
   useEffect(() => {
     getServiceAreas()
@@ -507,13 +542,39 @@ export const AdminPurchasesPage: React.FC = () => {
         }
       }
 
-      // Detect document-level CGST/SGST/IGST % for Tally invoices without per-row GST %
-      const cgstMatch = fullText.match(/(?:output\s*)?cgst\s*@?\s*(\d+(?:\.\d+)?)\s*%/i);
-      const sgstMatch = fullText.match(/(?:output\s*)?sgst\s*@?\s*(\d+(?:\.\d+)?)\s*%/i);
-      const igstMatch = fullText.match(/(?:output\s*)?igst\s*@?\s*(\d+(?:\.\d+)?)\s*%/i);
+      // Detect document-level CGST/SGST/IGST % for Tally/Vyapar invoices without per-row GST %
+      const cgstMatch =
+        fullText.match(/(?:output\s*)?cgst\s*(?:@|:|-|\s)*(\d+(?:\.\d+)?)\s*%/i) ||
+        fullText.match(/(\d+(?:\.\d+)?)\s*%\s*(?:output\s*)?cgst\b/i);
+      const sgstMatch =
+        fullText.match(/(?:output\s*)?(?:sgst|utgst)\s*(?:@|:|-|\s)*(\d+(?:\.\d+)?)\s*%/i) ||
+        fullText.match(/(\d+(?:\.\d+)?)\s*%\s*(?:output\s*)?(?:sgst|utgst)\b/i);
+      const igstMatch =
+        fullText.match(/(?:output\s*)?igst\s*(?:@|:|-|\s)*(\d+(?:\.\d+)?)\s*%/i) ||
+        fullText.match(/(\d+(?:\.\d+)?)\s*%\s*(?:output\s*)?igst\b/i);
+      const gstAtMatch =
+        fullText.match(/\bgst\s*(?:@|:|-|\s)*(\d+(?:\.\d+)?)\s*%/i) ||
+        fullText.match(/(\d+(?:\.\d+)?)\s*%\s*gst\b/i);
+      const hsnSplitTaxMatch = fullText.match(/\b\d{4,8}\s+(?:₹|rs\.?)?\s*[\d,]+\.\d{2}\s+(\d+(?:\.\d+)?)\s*%\s+(?:₹|rs\.?)?\s*[\d,]+\.\d{2}\s+(\d+(?:\.\d+)?)\s*%/i);
+      const docTaxableMatch = fullText.match(/taxable\s*(?:value|amt|amount)?\s*[:\-]?\s*(?:₹|rs\.?)?\s*([\d,]+\.\d{2})/i);
+      const docTotalTaxMatch = fullText.match(/(?:total\s*)?(?:tax|gst)\s*(?:amt|amount)\s*[:\-]?\s*(?:₹|rs\.?)?\s*([\d,]+\.\d{2})/i);
+      const inferredDocGst =
+        docTaxableMatch && docTotalTaxMatch
+          ? (() => {
+              const tVal = Number(docTaxableMatch[1].replace(/,/g, '')) || 0;
+              const taxVal = Number(docTotalTaxMatch[1].replace(/,/g, '')) || 0;
+              return tVal > 0 && taxVal > 0 ? Number(((taxVal / tVal) * 100).toFixed(1)) : 0;
+            })()
+          : 0;
       const docGstPercent = igstMatch
         ? Number(igstMatch[1]) || 0
-        : (cgstMatch ? Number(cgstMatch[1]) || 0 : 0) + (sgstMatch ? Number(sgstMatch[1]) || 0 : 0);
+        : cgstMatch || sgstMatch
+        ? (cgstMatch ? Number(cgstMatch[1]) || 0 : 0) + (sgstMatch ? Number(sgstMatch[1]) || 0 : 0)
+        : hsnSplitTaxMatch
+        ? (Number(hsnSplitTaxMatch[1]) || 0) + (Number(hsnSplitTaxMatch[2]) || 0)
+        : gstAtMatch
+        ? Number(gstAtMatch[1]) || 0
+        : inferredDocGst;
 
       // Join wrapped Tally continuation lines (e.g. "1 Packaging Drinking" + "Water - 1ltr 22011010 600 BOX 77.00 BOX 4.76 % 44,000.88")
       const mergedLines: string[] = [];
@@ -665,9 +726,11 @@ export const AdminPurchasesPage: React.FC = () => {
   }, [items]);
 
   const executeSavePurchase = async (itemsToSave: PurchaseItem[]) => {
+    if (isSavingRef.current || isSaving) return;
     const validItems = itemsToSave.filter(it => it.itemName.trim() && it.quantity > 0);
     if (validItems.length === 0) return;
 
+    isSavingRef.current = true;
     setIsSaving(true);
     try {
       const { purchase, updatedProductsCount } = await createPurchase({
@@ -768,6 +831,7 @@ export const AdminPurchasesPage: React.FC = () => {
     } catch (err: any) {
       error('Save Failed', err.message || 'Could not record purchase.');
     } finally {
+      isSavingRef.current = false;
       setIsSaving(false);
     }
   };
@@ -1475,9 +1539,82 @@ export const AdminPurchasesPage: React.FC = () => {
                 .includes(locArea)
           );
           const selectedGodownObj = (selectedAreaObj?.godowns || []).find(g => g.name === locGodown);
+          const defaultArea = storageAreas.find(a => a.isDefaultBranch);
+          const assignAndSaveWithArea = async (areaObj: ServiceArea) => {
+            const defaultCity = areaObj.city;
+            const defaultLocName = areaObj.locality?.split(',')[0]?.trim() || areaObj.city;
+            const defaultGodown = areaObj.godowns?.[0]?.name || 'General Storage';
+            const defaultFridge = areaObj.godowns?.[0]?.fridges?.[0]?.name || 'Main Unit';
+            const nextItems = items.map(it =>
+              it.storageLocation
+                ? it
+                : {
+                    ...it,
+                    storageLocation: {
+                      city: defaultCity,
+                      area: defaultLocName,
+                      godown: defaultGodown,
+                      fridge: defaultFridge
+                    }
+                  }
+            );
+            setItems(nextItems);
+            setSelectedItemIndices([]);
+            setIsAssignFormVisible(false);
+            setIsDefaultPickerOpen(false);
+            await executeSavePurchase(nextItems);
+          };
 
           return (
             <div className="space-y-4">
+              {(!defaultArea || isDefaultPickerOpen) && (
+                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs text-amber-900 font-semibold">
+                      {!defaultArea
+                        ? 'No Default Branch is set yet. Pick a branch below to set it as Default & save:'
+                        : 'Select Default Branch:'}
+                    </div>
+                  </div>
+                  {storageAreas.length > 0 ? (
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                      <select
+                        value={inlineDefaultAreaId || storageAreas[0]?.id || ''}
+                        onChange={e => setInlineDefaultAreaId(e.target.value)}
+                        className="flex-1 px-3 py-2 rounded-lg border border-amber-300 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                      >
+                        {storageAreas.map(area => (
+                          <option key={area.id} value={area.id}>
+                            {area.city} — {area.locality}
+                            {area.godowns?.[0]?.name ? ` (${area.godowns[0].name})` : ''}
+                          </option>
+                        ))}
+                      </select>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="primary"
+                        disabled={isSaving}
+                        onClick={async () => {
+                          const targetId = inlineDefaultAreaId || storageAreas[0]?.id;
+                          const picked = storageAreas.find(a => a.id === targetId);
+                          if (!picked) return;
+                          await updateServiceArea(picked.id, { isDefaultBranch: true });
+                          setStorageAreas(prev => prev.map(s => ({ ...s, isDefaultBranch: s.id === picked.id })));
+                          success('Default Branch Set', `${picked.city} (${picked.locality}) set as Default Branch.`);
+                          await assignAndSaveWithArea({ ...picked, isDefaultBranch: true });
+                        }}
+                      >
+                        {isSaving ? 'Saving...' : 'Set Default Branch & Save'}
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="text-xs text-amber-800">
+                      No Service Areas found for A.M. Distributors. Please add one in Service Areas &amp; Coverage.
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
                 <span className="text-xs font-bold text-slate-700">
                   Remaining Unassigned Products: <strong className="text-slate-900">{unassigned.length}</strong> / {items.length}
@@ -1498,28 +1635,15 @@ export const AdminPurchasesPage: React.FC = () => {
                     variant="outline"
                     disabled={isSaving}
                     onClick={async () => {
-                      const defaultArea = storageAreas.find(a => a.isDefaultBranch);
-                      const defaultCity = defaultArea?.city || 'Chiplun (Default Branch)';
-                      const defaultLocName = defaultArea?.locality?.split(',')[0]?.trim() || 'Main Depot';
-                      const defaultGodown = defaultArea?.godowns?.[0]?.name || 'Primary Godown';
-                      const defaultFridge = defaultArea?.godowns?.[0]?.fridges?.[0]?.name || 'Default Cold-Room';
-                      const nextItems = items.map(it =>
-                        it.storageLocation
-                          ? it
-                          : {
-                              ...it,
-                              storageLocation: {
-                                city: defaultCity,
-                                area: defaultLocName,
-                                godown: defaultGodown,
-                                fridge: defaultFridge
-                              }
-                            }
-                      );
-                      setItems(nextItems);
-                      setSelectedItemIndices([]);
-                      setIsAssignFormVisible(false);
-                      await executeSavePurchase(nextItems);
+                      if (!defaultArea) {
+                        setIsDefaultPickerOpen(true);
+                        if (!inlineDefaultAreaId && storageAreas[0]?.id) {
+                          setInlineDefaultAreaId(storageAreas[0].id);
+                        }
+                        error('Select Default Branch', 'Please pick a Default Branch in the amber box above to save.');
+                        return;
+                      }
+                      await assignAndSaveWithArea(defaultArea);
                     }}
                   >
                     {isSaving ? 'Saving...' : 'Assign Remaining to Default Branch & Save'}

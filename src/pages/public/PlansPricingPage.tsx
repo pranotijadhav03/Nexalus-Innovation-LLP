@@ -87,9 +87,10 @@ export const PlansPricingPage: React.FC = () => {
       return p ? p.enabled !== false : true;
     };
     if (!isTabVisible(activeTab)) {
-      const order: ProviderTab[] = ['airtel', 'bsnl', 'railwire', 'one-broadband'];
-      const next = order.find(isTabVisible) || 'one-broadband';
-      if (next !== activeTab) setActiveTab(next);
+      const firstVisible =
+        providers.find(p => p.enabled !== false && p.id !== 'one-broadband')?.id ||
+        (isTabVisible('one-broadband') ? 'one-broadband' : 'airtel');
+      if (firstVisible !== activeTab) setActiveTab(firstVisible);
     }
   }, [providers, activeTab]);
   const [usingReferencePlans, setUsingReferencePlans] = useState(false);
@@ -346,17 +347,19 @@ export const PlansPricingPage: React.FC = () => {
           buttonVariant: 'primary' as const,
           description: 'RailTel Corporation retail network with ultra-low latency optical peering.'
         };
-      case 'one-broadband':
+      case 'one-broadband': {
+        const oneProvider = providers.find(p => p.id === 'one-broadband');
         return {
-          name: 'One Broadband (FTTH)',
-          short: 'One Broadband',
+          name: oneProvider?.name || 'Nexalus Broadband',
+          short: 'Nexalus Broadband',
           color: 'from-teal-700 via-cyan-800 to-teal-900',
           badgeBg: 'bg-teal-50 text-teal-800 border-teal-200',
           accent: 'text-teal-700',
           border: 'hover:border-teal-500',
           buttonVariant: 'teal' as const,
-          description: 'Pure symmetrical optical fiber FTTH with Gigabit Wi-Fi 6 router setup.'
+          description: oneProvider?.description || 'Pure symmetrical optical fiber FTTH with Gigabit Wi-Fi 6 router setup.'
         };
+      }
       default: {
         const found = providers.find(p => p.id === tab);
         return {
@@ -445,18 +448,20 @@ export const PlansPricingPage: React.FC = () => {
               );
             })}
 
-            <button
-              type="button"
-              onClick={() => { setActiveTab('one-broadband'); setSelectedDurationFilter('all'); setSelectedBsnlCategory('all'); }}
-              className={`flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
-                activeTab === 'one-broadband'
-                  ? 'bg-teal-600 text-white shadow-md shadow-teal-500/20'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
-            >
-              <span className={`w-2 h-2 rounded-full ${activeTab === 'one-broadband' ? 'bg-white' : 'bg-teal-500'}`} />
-              <span>One Broadband (FTTH)</span>
-            </button>
+            {providers.find(p => p.id === 'one-broadband')?.enabled !== false && (
+              <button
+                type="button"
+                onClick={() => { setActiveTab('one-broadband'); setSelectedDurationFilter('all'); setSelectedBsnlCategory('all'); }}
+                className={`flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+                  activeTab === 'one-broadband'
+                    ? 'bg-teal-600 text-white shadow-md shadow-teal-500/20'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                }`}
+              >
+                <span className={`w-2 h-2 rounded-full ${activeTab === 'one-broadband' ? 'bg-white' : 'bg-teal-500'}`} />
+                <span>{providers.find(p => p.id === 'one-broadband')?.name || 'Nexalus Broadband'}</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -578,7 +583,7 @@ export const PlansPricingPage: React.FC = () => {
                       <div className="p-5 bg-gradient-to-r from-teal-800 to-slate-900 text-white flex items-center justify-between">
                         <div>
                           <span className="text-[10px] font-black uppercase tracking-wider text-teal-300">
-                            One Broadband FTTH
+                            Nexalus Broadband
                           </span>
                           <div className="text-2xl font-black text-white">{plan.speed}</div>
                         </div>
@@ -634,7 +639,7 @@ export const PlansPricingPage: React.FC = () => {
                         onClick={() =>
                           handleBuyNow({
                             planId: plan.id,
-                            providerName: 'One Broadband',
+                            providerName: 'Nexalus Broadband',
                             planName: plan.name,
                             speed: plan.speed,
                             price: plan.price,

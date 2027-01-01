@@ -10,7 +10,8 @@ import {
   deleteTeamMember,
   uploadImageFile,
   getCachedTeamMembers,
-  subscribeToTeamMembers
+  subscribeToTeamMembers,
+  provisionAdminAccount
 } from '../../firebase/services';
 import { TeamMember, CompanyScopeId } from '../../types';
 import { Input, TextArea, Select } from '../../components/common/Input';
@@ -28,7 +29,9 @@ import {
   Shield,
   Building,
   Layers,
-  Palette
+  Palette,
+  KeyRound,
+  Copy
 } from 'lucide-react';
 
 interface ColorTheme {
@@ -189,6 +192,19 @@ export const AdminTeamPage: React.FC = () => {
   const [isUploading, setIsUploading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
+  // Optional Portal Login Account (Sales Person / Delivery Boy)
+  const [createLoginAccount, setCreateLoginAccount] = useState(false);
+  const [portalRole, setPortalRole] = useState<'sales_person' | 'delivery_boy'>('sales_person');
+  const [portalEmail, setPortalEmail] = useState('');
+  const [portalPassword, setPortalPassword] = useState('');
+  const [portalPhone, setPortalPhone] = useState('');
+  const [createdPortalCreds, setCreatedPortalCreds] = useState<{
+    name: string;
+    email: string;
+    password: string;
+    roleLabel: string;
+  } | null>(null);
+
   const lockedDivision =
     effectiveConsole === 'am-distributors'
       ? 'am-distributors'
@@ -222,6 +238,11 @@ export const AdminTeamPage: React.FC = () => {
     setEditingMember(null);
     setName('');
     setRole('');
+    setCreateLoginAccount(false);
+    setPortalRole('sales_person');
+    setPortalEmail('');
+    setPortalPassword('');
+    setPortalPhone('');
     if (lockedDivision === 'am-distributors') {
       setDepartment('Distribution & Cold-Chain Logistics');
       setDeptType('logistics');
@@ -284,6 +305,21 @@ export const AdminTeamPage: React.FC = () => {
       return;
     }
 
+    if (!editingMember && createLoginAccount) {
+      if (!portalEmail.trim() || !portalEmail.includes('@')) {
+        error('Validation Error', 'Valid Login Email is required for Sales Person / Delivery Boy account.');
+        return;
+      }
+      if (portalPassword.trim().length < 6) {
+        error('Validation Error', 'Login Password must be at least 6 characters.');
+        return;
+      }
+      if (portalPhone.trim() && !/^\d{10}$/.test(portalPhone.trim())) {
+        error('Validation Error', 'Mobile / Phone number must be exactly 10 digits.');
+        return;
+      }
+    }
+
     if (isAmAdmin && division !== 'am-distributors') {
       error('Access Denied', 'A.M. Distributors administrators can only add or update personnel for A.M. Distributors Chiplun.');
       return;
@@ -322,7 +358,34 @@ export const AdminTeamPage: React.FC = () => {
           ? 'am-distributors'
           : (effectiveConsole === 'nexalus-innovations' ? 'nexalus-innovations' : 'nexalus-llp');
         await createTeamMember({ ...payload, companyId: currentCompanyScope }, currentCompanyScope);
-        success('Member Added', `${payload.name} has been added to Our Team.`);
+
+        if (createLoginAccount) {
+          const targetEntity =
+            effectiveDivision === 'am-distributors' ? 'am-distributors' : 'nexalus-innovations';
+          await provisionAdminAccount({
+            displayName: payload.name,
+            email: portalEmail.trim().toLowerCase(),
+            password: portalPassword.trim(),
+            role: portalRole,
+            assignedBrandId: targetEntity,
+            companyScope: targetEntity,
+            active: true,
+            sendResetEmail: false,
+            phone: portalPhone.trim() || undefined
+          });
+          setCreatedPortalCreds({
+            name: payload.name,
+            email: portalEmail.trim().toLowerCase(),
+            password: portalPassword.trim(),
+            roleLabel:
+              portalRole === 'sales_person'
+                ? `Sales Person (${targetEntity === 'am-distributors' ? 'A.M. Distributors' : 'Nexalus Innovations'})`
+                : `Delivery Boy (${targetEntity === 'am-distributors' ? 'A.M. Distributors' : 'Nexalus Innovations'})`
+          });
+          success('Member & Login Created', `${payload.name} added to team & portal login created.`);
+        } else {
+          success('Member Added', `${payload.name} has been added to Our Team.`);
+        }
       }
       setIsModalOpen(false);
       setMembers(getCachedTeamMembers('all'));
@@ -799,13 +862,47 @@ export const AdminTeamPage: React.FC = () => {
               onChange={e => setName(e.target.value)}
               required
             />
-            <Input
-              label="Designation / Role *"
-              placeholder="e.g. Lead CCTV Surveillance Engineer"
-              value={role}
-              onChange={e => setRole(e.target.value)}
-              required
-            />
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                Designation / Role *
+              </label>
+              <select
+                value={
+                  role === 'Sales Person'
+                    ? 'Sales Person'
+                    : role === 'Delivery Boy'
+                    ? 'Delivery Boy'
+                    : '__custom__'
+                }
+                onChange={e => {
+                  const v = e.target.value;
+                  if (v === 'Sales Person') {
+                    setRole('Sales Person');
+                    setPortalRole('sales_person');
+                  } else if (v === 'Delivery Boy') {
+                    setRole('Delivery Boy');
+                    setPortalRole('delivery_boy');
+                  } else {
+                    if (role === 'Sales Person' || role === 'Delivery Boy') {
+                      setRole('');
+                    }
+                  }
+                }}
+                className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 bg-white font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+              >
+                <option value="__custom__">Custom Role (Type below)...</option>
+                <option value="Sales Person">Sales Person</option>
+                <option value="Delivery Boy">Delivery Boy</option>
+              </select>
+              {role !== 'Sales Person' && role !== 'Delivery Boy' && (
+                <Input
+                  placeholder="Type custom role (e.g. Lead CCTV Engineer)"
+                  value={role}
+                  onChange={e => setRole(e.target.value)}
+                  required
+                />
+              )}
+            </div>
           </div>
 
           {/* Department & Dept Type */}
@@ -892,6 +989,72 @@ export const AdminTeamPage: React.FC = () => {
             onChange={e => setSpecialty(e.target.value)}
           />
 
+          {/* Optional Portal Login Account for Sales Person / Delivery Boy */}
+          {!editingMember && (
+            <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-3">
+              <label className="flex items-start gap-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={createLoginAccount}
+                  onChange={e => setCreateLoginAccount(e.target.checked)}
+                  className="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                />
+                <div>
+                  <div className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+                    <KeyRound className="w-3.5 h-3.5 text-blue-600" />
+                    <span>Create Portal Login Account (Sales Person / Delivery Boy)</span>
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Enable this to create a real login account so they can sign in and view/update orders assigned to them.
+                  </div>
+                </div>
+              </label>
+
+              {createLoginAccount && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-200">
+                  <div className="sm:col-span-2 space-y-1">
+                    <label className="block text-xs font-bold text-slate-700">Portal Role *</label>
+                    <select
+                      value={portalRole}
+                      onChange={e => setPortalRole(e.target.value as 'sales_person' | 'delivery_boy')}
+                      className="w-full text-xs py-2.5 px-3 bg-white border border-slate-200 rounded-xl font-semibold text-slate-800"
+                    >
+                      <option value="sales_person">Sales Person (Field Sales Portal)</option>
+                      <option value="delivery_boy">Delivery Boy (Dispatch &amp; Delivery Portal)</option>
+                    </select>
+                  </div>
+                  <Input
+                    label="Login Email *"
+                    type="email"
+                    placeholder="staff@nexalus.com"
+                    value={portalEmail}
+                    onChange={e => setPortalEmail(e.target.value)}
+                    required={createLoginAccount}
+                  />
+                  <Input
+                    label="Login Password *"
+                    type="password"
+                    placeholder="Min 6 characters"
+                    value={portalPassword}
+                    onChange={e => setPortalPassword(e.target.value)}
+                    required={createLoginAccount}
+                  />
+                  <div className="sm:col-span-2">
+                    <Input
+                      label="Mobile / Phone (Optional)"
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={10}
+                      placeholder="10-digit mobile number"
+                      value={portalPhone}
+                      onChange={e => setPortalPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Footer Buttons */}
           <div className="pt-4 border-t border-slate-200 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-3">
             <Button
@@ -945,6 +1108,46 @@ export const AdminTeamPage: React.FC = () => {
             </Button>
           </div>
         </div>
+      </Modal>
+
+      {/* Created Portal Credentials Modal */}
+      <Modal
+        isOpen={Boolean(createdPortalCreds)}
+        onClose={() => setCreatedPortalCreds(null)}
+        title="Staff Portal Login Created"
+        maxWidth="sm"
+      >
+        {createdPortalCreds && (
+          <div className="p-6 space-y-4 text-xs">
+            <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1.5">
+              <div className="font-black text-emerald-900 text-sm">{createdPortalCreds.name}</div>
+              <div className="text-[11px] font-bold text-emerald-700">{createdPortalCreds.roleLabel}</div>
+            </div>
+            <div className="space-y-2 bg-slate-50 p-3.5 rounded-xl border border-slate-200 font-mono">
+              <div><span className="text-slate-500">Email:</span> <strong className="text-slate-900">{createdPortalCreds.email}</strong></div>
+              <div><span className="text-slate-500">Password:</span> <strong className="text-slate-900">{createdPortalCreds.password}</strong></div>
+              <div><span className="text-slate-500">Login URL:</span> <strong className="text-blue-700">/admin/login</strong></div>
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  navigator.clipboard?.writeText(
+                    `Portal Login (${createdPortalCreds.roleLabel})\nEmail: ${createdPortalCreds.email}\nPassword: ${createdPortalCreds.password}`
+                  );
+                  success('Copied', 'Login credentials copied to clipboard.');
+                }}
+              >
+                <Copy className="w-3.5 h-3.5 mr-1.5" />
+                Copy Credentials
+              </Button>
+              <Button type="button" variant="primary" onClick={() => setCreatedPortalCreds(null)}>
+                Done
+              </Button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

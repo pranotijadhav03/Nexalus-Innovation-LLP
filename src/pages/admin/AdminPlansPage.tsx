@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { AdminOutletContext } from '../../components/admin/AdminLayout';
 import { useAuth } from '../../context/AuthContext';
@@ -67,10 +67,17 @@ export const AdminPlansPage: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('airtel');
   const [providers, setProviders] = useState<BroadbandProvider[]>(() => getCachedBroadbandProviders());
-  const [broadbandPlans, setBroadbandPlans] = useState<BroadbandPlan[]>(() => getCachedBroadbandPlans('airtel'));
+  const [allBroadbandPlans, setAllBroadbandPlans] = useState<BroadbandPlan[]>(() => getCachedBroadbandPlans());
   const [oneBroadbandPlans, setOneBroadbandPlans] = useState<InternetPlan[]>(() => getCachedInternetPlans());
   const [isLoading, setIsLoading] = useState(false);
   const [planOrders, setPlanOrders] = useState<PlanOrder[]>([]);
+
+  const broadbandPlans = useMemo(() => {
+    if (activeTab === 'one-broadband' || activeTab === 'orders') return [];
+    return allBroadbandPlans
+      .filter(p => p.providerId === activeTab)
+      .sort((a, b) => (a.displayOrder ?? 999) - (b.displayOrder ?? 999));
+  }, [allBroadbandPlans, activeTab]);
 
   const handleUpdateOrderStatus = async (orderId: string, newStatus: PlanOrder['status']) => {
     try {
@@ -234,43 +241,27 @@ export const AdminPlansPage: React.FC = () => {
   const [isDeleting, setIsDeleting] = useState(false);
 
   const loadData = async () => {
+    if (activeTab !== 'orders') return;
     setIsLoading(true);
     try {
-      if (activeTab === 'orders') {
-        const orders = await getPlanOrders();
-        setPlanOrders(orders);
-      } else if (activeTab === 'one-broadband') {
-        const legacy = await getInternetPlans(false);
-        setOneBroadbandPlans(legacy);
-      } else {
-        const [provList, planList] = await Promise.all([
-          getBroadbandProviders(false),
-          getBroadbandPlansByProvider(activeTab, false)
-        ]);
-        setProviders(provList);
-        setBroadbandPlans(planList);
-      }
+      const orders = await getPlanOrders();
+      setPlanOrders(orders);
     } catch (err: any) {
-      error('Failed to load plans', err.message);
+      error('Failed to load orders', err.message);
     } finally {
       setIsLoading(false);
     }
   };
 
+  // Subscribe once on mount — avoids tearing down listeners & re-fetching Firestore on every tab switch
   useEffect(() => {
-    loadData();
-
-    // Attach real-time subscription for immediate reactivity
     const unsubBB = subscribeToBroadbandPlans((plans) => {
-      if (activeTab !== 'one-broadband') {
-        const filtered = plans.filter(p => p.providerId === activeTab);
-        setBroadbandPlans(filtered);
-      }
+      setAllBroadbandPlans(plans);
     });
 
     const unsubLegacy = subscribeToInternetPlans((plans) => {
       setOneBroadbandPlans(plans);
-    });
+    }, false);
 
     const unsubProv = subscribeToBroadbandProviders((provList) => {
       setProviders(provList);
@@ -281,6 +272,13 @@ export const AdminPlansPage: React.FC = () => {
       unsubLegacy();
       unsubProv();
     };
+  }, []);
+
+  // Fetch plan orders only when the orders tab is opened
+  useEffect(() => {
+    if (activeTab === 'orders') {
+      loadData();
+    }
   }, [activeTab]);
 
   // Access check: Child company admins cannot manage corporate broadband plans
@@ -417,7 +415,7 @@ export const AdminPlansPage: React.FC = () => {
     try {
       const nextPublished = !plan.published;
       await setBroadbandPlanPublished(plan.id, nextPublished);
-      setBroadbandPlans(prev =>
+      setAllBroadbandPlans(prev =>
         prev.map(p => (p.id === plan.id ? { ...p, published: nextPublished } : p))
       );
       success('Visibility Updated', `${plan.name} is now ${nextPublished ? 'Published' : 'Draft / Unpublished'}.`);

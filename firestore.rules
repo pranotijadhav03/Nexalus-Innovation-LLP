@@ -18,6 +18,20 @@ service cloud.firestore {
         getUserData().role in ['super_admin', 'innovations_admin', 'am_admin', 'cp_plus_admin', 'one_broadband_admin', 'networking_admin'];
     }
 
+    function isCA() {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        getUserData().active == true &&
+        getUserData().role == 'ca';
+    }
+
+    function isFieldStaff() {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        getUserData().active == true &&
+        getUserData().role in ['sales_person', 'delivery_boy'];
+    }
+
     function isSuperAdmin() {
       return isAuthenticated() &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
@@ -100,6 +114,11 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    match /service_areas/{areaId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
     match /serviceAreas/{areaId} {
       allow read: if true;
       allow write: if isAdmin();
@@ -131,13 +150,14 @@ service cloud.firestore {
       allow create: if true;
       // Authorized administrators can view all enquiries; registered customers can view their own enquiries
       allow read: if isAdmin() || (isAuthenticated() && resource.data.email == request.auth.token.email);
-      allow update, delete: if isAdmin();
+      allow update: if isAdmin() || isFieldStaff();
+      allow delete: if isAdmin();
     }
 
     // 5. Broadband Plan Orders (Buy Now & Cart Bookings)
     match /plan_orders/{orderId} {
       // Authorized admins can read all orders; authenticated customers can read only their own orders
-      allow read: if isAdmin() || (isAuthenticated() && (
+      allow read: if isAdmin() || isCA() || isFieldStaff() || (isAuthenticated() && (
         resource.data.authUid == request.auth.uid ||
         resource.data.email == request.auth.token.email
       ));
@@ -148,7 +168,8 @@ service cloud.firestore {
         (!isAuthenticated() || request.resource.data.authUid == request.auth.uid || !('authUid' in request.resource.data))
       ) || isAdmin();
       // Only authorized administrators can update order status, collect payments, or delete records
-      allow update, delete: if isAdmin();
+      allow update: if isAdmin() || isFieldStaff();
+      allow delete: if isAdmin();
     }
 
     // 6. Customer Profiles (Prepared for Phase 2 / 4)
@@ -167,7 +188,8 @@ service cloud.firestore {
 
     // 8. Vyapar-Style Purchases & Bills (Scoped by Department)
     match /purchases/{purchaseId} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin() || isCA();
+      allow write: if isAdmin();
     }
 
     // 7. Admin Real-Time Notifications

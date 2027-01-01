@@ -39,7 +39,7 @@ export const AdminNavbar: React.FC<AdminNavbarProps> = ({
   activeConsole = 'master',
   onConsoleChange
 }) => {
-  const { isSuperAdmin, isInnovationsAdmin, isAmAdmin, isCA, currentUser, logout } = useAuth();
+  const { isSuperAdmin, isInnovationsAdmin, isAmAdmin, isCA, isFieldStaff, isSalesPerson, currentUser, logout } = useAuth();
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [notifications, setNotifications] = useState<AdminNotification[]>([]);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
@@ -229,7 +229,7 @@ export const AdminNavbar: React.FC<AdminNavbarProps> = ({
       <div className="flex items-center gap-2 sm:gap-4">
 
         {/* IN-APP REAL-TIME ADMIN NOTIFICATIONS (Hidden for read-only CA) */}
-        {!isCA && (
+        {!isCA && !isFieldStaff && (
         <div className="relative" ref={notifRef}>
           <button
             type="button"
@@ -359,11 +359,13 @@ export const AdminNavbar: React.FC<AdminNavbarProps> = ({
 
         )}
 
-        {isCA ? (
+        {isCA || isFieldStaff ? (
           <div className="flex items-center gap-2.5">
             <div className="hidden sm:block text-right">
-              <div className="text-xs font-black text-slate-900">{currentUser?.displayName || 'CA User'}</div>
-              <div className="text-[10px] font-bold text-emerald-700">CA Audit Portal (Read-Only)</div>
+              <div className="text-xs font-black text-slate-900">{currentUser?.displayName || 'Staff User'}</div>
+              <div className={`text-[10px] font-bold ${isCA ? 'text-emerald-700' : isSalesPerson ? 'text-amber-700' : 'text-sky-700'}`}>
+                {isCA ? 'CA Audit Portal (Read-Only)' : isSalesPerson ? 'Sales Person Portal' : 'Delivery Boy Portal'}
+              </div>
             </div>
             <button
               type="button"

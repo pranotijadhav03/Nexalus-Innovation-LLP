@@ -1,16 +1,38 @@
-import React, { useState, useEffect } from 'react';
-import { MapPin, Truck, Plus, Trash2, UserCheck } from 'lucide-react';
-import { AmRoute, AmVehicle, AmSalesPerson } from '../../types';
+import React, { useState, useEffect, useMemo } from 'react';
+import { useOutletContext, useSearchParams } from 'react-router-dom';
+import { MapPin, Truck, Plus, Trash2 } from 'lucide-react';
+import { AmRoute, AmVehicle, CompanyScopeId } from '../../types';
 import { db } from '../../firebase/config';
 import { collection, addDoc, getDocs, deleteDoc, doc } from 'firebase/firestore';
+import { useAuth } from '../../context/AuthContext';
+import { AdminOutletContext } from '../../components/admin/AdminLayout';
 import { useToast } from '../../context/ToastContext';
 import { toCamelTitleCase } from '../../utils/textFormat';
 
 export const AdminRoutesVehiclesPage: React.FC = () => {
+  const { isAmAdmin, isInnovationsAdmin } = useAuth();
+  const outletCtx = useOutletContext<AdminOutletContext>();
+  const [searchParams] = useSearchParams();
+  const consoleParam = searchParams.get('console');
+  const activeCompany: CompanyScopeId =
+    isAmAdmin || consoleParam === 'am-distributors' || outletCtx?.activeConsole === 'am-distributors'
+      ? 'am-distributors'
+      : isInnovationsAdmin || consoleParam === 'nexalus-innovations' || outletCtx?.activeConsole === 'nexalus-innovations'
+      ? 'nexalus-innovations'
+      : 'nexalus-llp';
+
   const { success, error } = useToast();
   const [routes, setRoutes] = useState<AmRoute[]>([]);
+
+  const scopedRoutes = useMemo(() => {
+    return routes.filter(r => {
+      if (activeCompany === 'am-distributors') {
+        return r.companyId === 'am-distributors' || !r.companyId;
+      }
+      return r.companyId === activeCompany;
+    });
+  }, [routes, activeCompany]);
   const [vehicles, setVehicles] = useState<AmVehicle[]>([]);
-  const [salesPersons, setSalesPersons] = useState<AmSalesPerson[]>([]);
 
   const [routeName, setRouteName] = useState('');
   const [routeAreas, setRouteAreas] = useState('');
@@ -21,10 +43,6 @@ export const AdminRoutesVehiclesPage: React.FC = () => {
   const [driverPhone, setDriverPhone] = useState('');
   const [assignedRouteId, setAssignedRouteId] = useState('');
 
-  const [salesName, setSalesName] = useState('');
-  const [salesPhone, setSalesPhone] = useState('');
-  const [salesRouteId, setSalesRouteId] = useState('');
-
   useEffect(() => {
     const loadData = async () => {
       try {
@@ -32,15 +50,12 @@ export const AdminRoutesVehiclesPage: React.FC = () => {
         if (cachedRoutes) setRoutes(JSON.parse(cachedRoutes));
         const cachedVehicles = localStorage.getItem('nexalus_am_vehicles');
         if (cachedVehicles) setVehicles(JSON.parse(cachedVehicles));
-        const cachedSales = localStorage.getItem('nexalus_am_sales_persons');
-        if (cachedSales) setSalesPersons(JSON.parse(cachedSales));
       } catch {}
       if (!db) return;
       try {
-        const [rRes, vRes, sRes] = await Promise.allSettled([
+        const [rRes, vRes] = await Promise.allSettled([
           getDocs(collection(db, 'am_routes')),
-          getDocs(collection(db, 'am_vehicles')),
-          getDocs(collection(db, 'am_sales_persons'))
+          getDocs(collection(db, 'am_vehicles'))
         ]);
         if (rRes.status === 'fulfilled') {
           const rList = rRes.value.docs.map(d => ({ id: d.id, ...d.data() } as AmRoute));
@@ -51,13 +66,6 @@ export const AdminRoutesVehiclesPage: React.FC = () => {
           const vList = vRes.value.docs.map(d => ({ id: d.id, ...d.data() } as AmVehicle));
           setVehicles(vList);
           try { localStorage.setItem('nexalus_am_vehicles', JSON.stringify(vList)); } catch {}
-        }
-        if (sRes.status === 'fulfilled') {
-          const sList = sRes.value.docs.map(d => ({ id: d.id, ...d.data() } as AmSalesPerson));
-          if (sList.length > 0) {
-            setSalesPersons(sList);
-            try { localStorage.setItem('nexalus_am_sales_persons', JSON.stringify(sList)); } catch {}
-          }
         }
       } catch (err) {
         console.warn('Error loading routes/vehicles/sales:', err);
@@ -74,6 +82,7 @@ export const AdminRoutesVehiclesPage: React.FC = () => {
     }
     try {
       const payload: Omit<AmRoute, 'id'> = {
+        companyId: activeCompany,
         name: routeName.trim(),
         areas: routeAreas.trim(),
         scheduleDays: routeDays.trim() || 'Daily',
@@ -172,67 +181,14 @@ export const AdminRoutesVehiclesPage: React.FC = () => {
     success('Deleted', 'Vehicle removed.');
   };
 
-  const handleAddSalesPerson = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!/^[A-Za-z\s.]{2,50}$/.test(salesName.trim())) {
-      error('Invalid Name', 'Sales Person Name must be 2–50 letters only.');
-      return;
-    }
-    if (salesPhone.trim() && !/^\d{10}$/.test(salesPhone.trim())) {
-      error('Invalid Phone', 'Phone must be a valid 10-digit mobile number.');
-      return;
-    }
-    const selectedRoute = routes.find(r => r.id === salesRouteId);
-    try {
-      const payload: Omit<AmSalesPerson, 'id'> = {
-        name: toCamelTitleCase(salesName.trim()),
-        phone: salesPhone.trim(),
-        assignedRouteId: selectedRoute?.id || '',
-        assignedRouteName: selectedRoute?.name || '',
-        status: 'active',
-        createdAt: new Date().toISOString()
-      };
-      let newId = `sp-${Date.now()}`;
-      if (db) {
-        try {
-          const ref = await addDoc(collection(db, 'am_sales_persons'), payload);
-          newId = ref.id;
-        } catch {}
-      }
-      setSalesPersons(prev => {
-        const next = [{ id: newId, ...payload }, ...prev];
-        try { localStorage.setItem('nexalus_am_sales_persons', JSON.stringify(next)); } catch {}
-        return next;
-      });
-      setSalesName('');
-      setSalesPhone('');
-      setSalesRouteId('');
-      success('Sales Person Added', `${payload.name} added.`);
-    } catch (err: any) {
-      error('Error', err.message || 'Could not add sales person.');
-    }
-  };
-
-  const handleDeleteSalesPerson = async (id: string) => {
-    if (db) {
-      try { await deleteDoc(doc(db, 'am_sales_persons', id)); } catch {}
-    }
-    setSalesPersons(prev => {
-      const next = prev.filter(s => s.id !== id);
-      try { localStorage.setItem('nexalus_am_sales_persons', JSON.stringify(next)); } catch {}
-      return next;
-    });
-    success('Deleted', 'Sales person removed.');
-  };
-
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900">Routes, Vehicles &amp; Sales Team</h1>
-        <p className="text-sm text-slate-500">Manage delivery routes, refrigerated vehicles, and sales persons for order assignment.</p>
+        <h1 className="text-2xl font-bold text-slate-900">Routes &amp; Vehicles</h1>
+        <p className="text-sm text-slate-500">Manage delivery routes and vehicles for order assignment.</p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Routes */}
         <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
           <div className="flex items-center gap-2 font-bold text-slate-900">
@@ -269,7 +225,7 @@ export const AdminRoutesVehiclesPage: React.FC = () => {
           </form>
 
           <div className="divide-y divide-slate-100 pt-2">
-            {routes.map(r => (
+            {scopedRoutes.map(r => (
               <div key={r.id} className="py-3 flex items-center justify-between">
                 <div>
                   <div className="font-bold text-sm text-slate-900">{r.name}</div>
@@ -324,7 +280,7 @@ export const AdminRoutesVehiclesPage: React.FC = () => {
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
               >
                 <option value="">Default Route (Optional)</option>
-                {routes.map(r => (
+                {scopedRoutes.map(r => (
                   <option key={r.id} value={r.id}>{r.name}</option>
                 ))}
               </select>
@@ -344,63 +300,6 @@ export const AdminRoutesVehiclesPage: React.FC = () => {
                   </div>
                 </div>
                 <button onClick={() => handleDeleteVehicle(v.id)} className="text-rose-500 hover:text-rose-700 p-1">
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Sales Persons */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
-          <div className="flex items-center gap-2 font-bold text-slate-900">
-            <UserCheck className="w-5 h-5 text-indigo-600" /> Sales Persons
-          </div>
-          <form onSubmit={handleAddSalesPerson} className="space-y-3">
-            <input
-              type="text"
-              required
-              maxLength={50}
-              placeholder="Sales Person Name (e.g. Amit Kulkarni)"
-              value={salesName}
-              onChange={e => setSalesName(toCamelTitleCase(e.target.value.replace(/[^A-Za-z\s.]/g, '')))}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
-            />
-            <div className="grid grid-cols-2 gap-3">
-              <input
-                type="text"
-                maxLength={10}
-                placeholder="Phone (10 digits)"
-                value={salesPhone}
-                onChange={e => setSalesPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
-              />
-              <select
-                value={salesRouteId}
-                onChange={e => setSalesRouteId(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
-              >
-                <option value="">Default Route (Optional)</option>
-                {routes.map(r => (
-                  <option key={r.id} value={r.id}>{r.name}</option>
-                ))}
-              </select>
-            </div>
-            <button type="submit" className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-bold cursor-pointer">
-              <Plus className="w-4 h-4" /> Add Sales Person
-            </button>
-          </form>
-
-          <div className="divide-y divide-slate-100 pt-2">
-            {salesPersons.map(sp => (
-              <div key={sp.id} className="py-3 flex items-center justify-between">
-                <div>
-                  <div className="font-bold text-sm text-slate-900">{sp.name}</div>
-                  <div className="text-xs text-slate-500">
-                    {sp.phone || 'No phone'} {sp.assignedRouteName ? `• ${sp.assignedRouteName}` : ''}
-                  </div>
-                </div>
-                <button onClick={() => handleDeleteSalesPerson(sp.id)} className="text-rose-500 hover:text-rose-700 p-1 cursor-pointer">
                   <Trash2 className="w-4 h-4" />
                 </button>
               </div>

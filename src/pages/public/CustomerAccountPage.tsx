@@ -390,7 +390,14 @@ export const CustomerAccountPage: React.FC<CustomerAccountPageProps> = ({ brandS
   useEffect(() => {
     if (isAuthenticated) {
       if (!isCustomer) {
-        navigate('/admin', { replace: true });
+        const role = currentUser?.role;
+        const dest =
+          role === 'ca'
+            ? '/admin/ca-reports'
+            : role === 'sales_person' || role === 'delivery_boy'
+            ? '/admin/staff-tasks'
+            : '/admin';
+        navigate(dest, { replace: true });
       }
       // If customer is on /account, let them stay to access their Subscriber Portal
     }

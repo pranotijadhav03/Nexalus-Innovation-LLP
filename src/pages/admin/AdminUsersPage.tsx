@@ -105,6 +105,9 @@ export const AdminUsersPage: React.FC = () => {
   const [addIsRetailer, setAddIsRetailer] = useState(false);
   const [addBusinessName, setAddBusinessName] = useState('');
   const [addGstin, setAddGstin] = useState('');
+  const [staffEntity, setStaffEntity] = useState<'am-distributors' | 'nexalus-innovations'>(() =>
+    isAmConsole ? 'am-distributors' : 'nexalus-innovations'
+  );
   const [isProvisioning, setIsProvisioning] = useState(false);
 
   // Success Credentials Dialog
@@ -301,14 +304,19 @@ export const AdminUsersPage: React.FC = () => {
     setIsProvisioning(true);
     try {
       const targetEmail = email.trim().toLowerCase();
-      const targetCompany: CompanyScopeId = isAmConsole
-        ? 'am-distributors'
-        : isInnovationsConsole
-        ? 'nexalus-innovations'
-        : 'nexalus-llp';
+      const targetCompany: CompanyScopeId =
+        role === 'sales_person' || role === 'delivery_boy'
+          ? staffEntity
+          : isAmConsole
+          ? 'am-distributors'
+          : isInnovationsConsole
+          ? 'nexalus-innovations'
+          : 'nexalus-llp';
 
       const assignedBrand: BrandId | 'all' =
-        role === 'am_admin' || (isAmConsole && role !== 'ca')
+        role === 'sales_person' || role === 'delivery_boy'
+          ? staffEntity
+          : role === 'am_admin' || (isAmConsole && role !== 'ca')
           ? 'am-distributors'
           : role === 'super_admin' || role === 'ca'
           ? 'all'
@@ -375,6 +383,10 @@ export const AdminUsersPage: React.FC = () => {
           ? 'Nexalus Innovations Admin'
           : role === 'ca'
           ? 'CA (Chartered Accountant — Read-Only)'
+          : role === 'sales_person'
+          ? `Sales Person (${staffEntity === 'am-distributors' ? 'A.M. Distributors' : 'Nexalus Innovations'})`
+          : role === 'delivery_boy'
+          ? `Delivery Boy (${staffEntity === 'am-distributors' ? 'A.M. Distributors' : 'Nexalus Innovations'})`
           : 'A.M. Distributors Admin',
         isCustomer: role === 'customer'
       });
@@ -944,6 +956,8 @@ Login URL: ${loginUrl}
                 <option value="innovations_admin">Nexalus Innovations Admin</option>
                 <option value="am_admin">A.M. Distributors Admin</option>
                 <option value="ca">CA (Chartered Accountant)</option>
+                <option value="sales_person">Sales Person</option>
+                <option value="delivery_boy">Delivery Boy</option>
               </select>
 
               <select
@@ -992,6 +1006,10 @@ Login URL: ${loginUrl}
                             ? 'bg-blue-50 text-blue-700 border-blue-200'
                             : u.role === 'ca'
                             ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : u.role === 'sales_person'
+                            ? 'bg-amber-50 text-amber-700 border-amber-200'
+                            : u.role === 'delivery_boy'
+                            ? 'bg-sky-50 text-sky-700 border-sky-200'
                             : 'bg-teal-50 text-teal-700 border-teal-200'
                         }`}>
                           {u.role === 'super_admin'
@@ -1000,6 +1018,10 @@ Login URL: ${loginUrl}
                             ? 'Nexalus Innovations Admin'
                             : u.role === 'ca'
                             ? 'CA (Chartered Accountant)'
+                            : u.role === 'sales_person'
+                            ? `Sales Person (${u.assignedBrandId === 'am-distributors' ? 'A.M.' : 'Nexalus'})`
+                            : u.role === 'delivery_boy'
+                            ? `Delivery Boy (${u.assignedBrandId === 'am-distributors' ? 'A.M.' : 'Nexalus'})`
                             : 'A.M. Distributors Admin'}
                         </span>
                       </td>
@@ -1206,7 +1228,53 @@ Login URL: ${loginUrl}
                     <div className="text-[11px] text-slate-500">Exclusive read-only financial portal: multi-company P&amp;L, receivables, GST audit &amp; PDF/Excel export.</div>
                   </div>
                 </label>
+
+                <label className={`p-3 rounded-xl border flex items-start gap-3 cursor-pointer transition-all ${
+                  role === 'sales_person' ? 'border-amber-600 bg-amber-50/50 ring-1 ring-amber-600' : 'border-slate-200'
+                }`}>
+                  <input
+                    type="radio"
+                    name="admin_role"
+                    checked={role === 'sales_person'}
+                    onChange={() => setRole('sales_person')}
+                    className="mt-1"
+                  />
+                  <div>
+                    <div className="font-extrabold text-xs text-amber-900">Sales Person (Field Sales Portal)</div>
+                    <div className="text-[11px] text-slate-500">Accesses assigned orders &amp; sales tasks for their company, updates order status &amp; collections.</div>
+                  </div>
+                </label>
+
+                <label className={`p-3 rounded-xl border flex items-start gap-3 cursor-pointer transition-all ${
+                  role === 'delivery_boy' ? 'border-sky-600 bg-sky-50/50 ring-1 ring-sky-600' : 'border-slate-200'
+                }`}>
+                  <input
+                    type="radio"
+                    name="admin_role"
+                    checked={role === 'delivery_boy'}
+                    onChange={() => setRole('delivery_boy')}
+                    className="mt-1"
+                  />
+                  <div>
+                    <div className="font-extrabold text-xs text-sky-900">Delivery Boy (Dispatch &amp; Delivery Portal)</div>
+                    <div className="text-[11px] text-slate-500">Accesses assigned deliveries &amp; tasks, marks dispatched/delivered &amp; logs cash/UPI receipt.</div>
+                  </div>
+                </label>
               </div>
+
+              {(role === 'sales_person' || role === 'delivery_boy') && (
+                <div className="pt-2 space-y-1.5">
+                  <label className="block text-xs font-bold text-slate-700">Assign Company / Entity *</label>
+                  <select
+                    value={staffEntity}
+                    onChange={e => setStaffEntity(e.target.value as 'am-distributors' | 'nexalus-innovations')}
+                    className="w-full text-xs py-2 px-3 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-800"
+                  >
+                    <option value="am-distributors">A.M. Distributors (Chiplun Depot)</option>
+                    <option value="nexalus-innovations">Nexalus Innovations (Tech &amp; Security)</option>
+                  </select>
+                </div>
+              )}
             </div>
           )}
 
@@ -1520,6 +1588,8 @@ Login URL: ${loginUrl}
               <option value="innovations_admin">Nexalus Innovations Admin</option>
               <option value="am_admin">A.M. Distributors Admin</option>
               <option value="ca">CA (Chartered Accountant — Read-Only)</option>
+              <option value="sales_person">Sales Person</option>
+              <option value="delivery_boy">Delivery Boy</option>
             </select>
           </div>
 

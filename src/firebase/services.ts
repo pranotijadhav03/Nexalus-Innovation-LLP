@@ -2489,7 +2489,7 @@ export async function createPlanOrder(
 
   if (isFirebaseConfigured && db) {
     try {
-      await withTimeout(setDoc(doc(db, 'plan_orders', id), newOrder), 5000);
+      await withTimeout(setDoc(doc(db, 'plan_orders', id), cleanFirestoreData(newOrder)), 5000);
     } catch (e) {
       console.warn('Firestore createPlanOrder error:', e);
     }
@@ -4214,14 +4214,19 @@ export function subscribeToInternetPlans(
 ): () => void {
   let unsubFirestore: (() => void) | null = null;
 
-  const emitPlans = async () => {
-    try {
-      const plans = await getInternetPlans(publishedOnly);
-      callback(plans);
-    } catch (e) {
-      console.warn('Error fetching legacy plans in subscriber:', e);
+  const getLocalPlans = (): InternetPlan[] => {
+    let plans = getCachedInternetPlans();
+    const needsSync = !plans.some(p => p.id === 'plan-60') || plans.some(p => !p.originalPrice);
+    if (needsSync) {
+      plans = initialInternetPlans;
+      setLocalItem(STORAGE_KEYS.PLANS, initialInternetPlans);
     }
+    const filtered = publishedOnly ? plans.filter(p => p.published) : [...plans];
+    return filtered.sort((a, b) => (a.speedNumeric ?? 0) - (b.speedNumeric ?? 0));
   };
+
+  // Emit cached/fallback plans immediately so UI paints without waiting for Firestore
+  callback(getLocalPlans());
 
   if (isFirebaseConfigured && db) {
     try {
@@ -4230,24 +4235,29 @@ export function subscribeToInternetPlans(
         : collection(db, 'plans');
 
       unsubFirestore = onSnapshot(q, (snapshot) => {
+        if (snapshot.empty) {
+          callback(getLocalPlans());
+          return;
+        }
         const results = snapshot.docs.map(d => d.data() as InternetPlan);
         results.sort((a, b) => (a.speedNumeric ?? 0) - (b.speedNumeric ?? 0));
+        if (!publishedOnly && results.length > 0) {
+          setLocalItem(STORAGE_KEYS.PLANS, results);
+        }
         callback(results);
       }, (err) => {
         console.warn('Firestore onSnapshot error for plans, falling back to local updates:', err);
-        emitPlans();
+        callback(getLocalPlans());
       });
     } catch (e) {
       console.warn('Could not attach Firestore onSnapshot for plans:', e);
-      emitPlans();
+      callback(getLocalPlans());
     }
-  } else {
-    emitPlans();
   }
 
   const handleUpdate = (e: any) => {
     if (e.detail?.key === STORAGE_KEYS.PLANS) {
-      emitPlans();
+      callback(getLocalPlans());
     }
   };
 
@@ -5375,6 +5385,20 @@ export function subscribeToPurchases(
 export async function createPurchase(
   data: Omit<PurchaseRecord, 'id' | 'createdAt' | 'updatedAt' | 'stockUpdated'>
 ): Promise<{ purchase: PurchaseRecord; updatedProductsCount: number }> {
+  const nowMs = Date.now();
+  const recentDuplicate = getCachedPurchases(data.companyId).find(p => {
+    const createdMs = new Date(p.createdAt || 0).getTime();
+    return (
+      nowMs - createdMs < 15000 &&
+      p.billNumber.trim().toLowerCase() === data.billNumber.trim().toLowerCase() &&
+      p.supplierName.trim().toLowerCase() === data.supplierName.trim().toLowerCase() &&
+      Math.abs((Number(p.totalAmount) || 0) - (Number(data.totalAmount) || 0)) < 0.01
+    );
+  });
+  if (recentDuplicate) {
+    return { purchase: recentDuplicate, updatedProductsCount: 0 };
+  }
+
   const id = 'PUR-' + Math.floor(100000 + Math.random() * 900000);
   const now = new Date().toISOString();
 
@@ -5435,7 +5459,7 @@ export async function createPurchase(
     }
   }
 
-  const existing = getCachedPurchases();
+  const existing = getCachedPurchases().filter(p => p.id !== purchase.id);
   setLocalItem(STORAGE_KEYS.PURCHASES, [purchase, ...existing]);
   try {
     window.dispatchEvent(new CustomEvent('nexalus_data_update', { detail: { key: STORAGE_KEYS.PURCHASES } }));

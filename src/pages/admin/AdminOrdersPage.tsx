@@ -9,11 +9,12 @@ import {
   updatePlanOrder,
   deletePlanOrder,
   getCachedPlanOrders,
+  getCachedUsers,
   recordPlanOrderPayment
 } from '../../firebase/services';
 import { DocumentViewerModal } from '../../components/common/DocumentViewerModal';
 import { formatIndianCurrency, formatDateIndian } from '../../utils/documentGenerator';
-import { PlanOrder, BrandId, AmRoute, AmVehicle, AmSalesPerson } from '../../types';
+import { PlanOrder, BrandId, AmRoute, AmVehicle, AmSalesPerson, AdminUser } from '../../types';
 import { db } from '../../firebase/config';
 import { collection, getDocs } from 'firebase/firestore';
 import { Input, TextArea, Select } from '../../components/common/Input';
@@ -126,9 +127,16 @@ export const AdminOrdersPage: React.FC = () => {
   const [assignedRouteId, setAssignedRouteId] = useState('');
   const [assignedVehicleId, setAssignedVehicleId] = useState('');
   const [assignedSalesPersonId, setAssignedSalesPersonId] = useState('');
+  const [assignedDeliveryBoyId, setAssignedDeliveryBoyId] = useState('');
+  const [rechargeDate, setRechargeDate] = useState('');
+  const [expiryDate, setExpiryDate] = useState('');
+  const [renewalDate, setRenewalDate] = useState('');
   const [amRoutes, setAmRoutes] = useState<AmRoute[]>([]);
   const [amVehicles, setAmVehicles] = useState<AmVehicle[]>([]);
   const [amSalesPersons, setAmSalesPersons] = useState<AmSalesPerson[]>([]);
+  const [staffAccounts, setStaffAccounts] = useState<AdminUser[]>(() =>
+    getCachedUsers().filter(u => u.active !== false && (u.role === 'sales_person' || u.role === 'delivery_boy'))
+  );
 
   useEffect(() => {
     try {
@@ -139,9 +147,10 @@ export const AdminOrdersPage: React.FC = () => {
     Promise.all([
       getDocs(collection(db, 'am_routes')),
       getDocs(collection(db, 'am_vehicles')),
-      getDocs(collection(db, 'am_sales_persons'))
+      getDocs(collection(db, 'am_sales_persons')),
+      getDocs(collection(db, 'users'))
     ])
-      .then(([rSnap, vSnap, sSnap]) => {
+      .then(([rSnap, vSnap, sSnap, uSnap]) => {
         setAmRoutes(rSnap.docs.map(d => ({ id: d.id, ...d.data() } as AmRoute)));
         setAmVehicles(vSnap.docs.map(d => ({ id: d.id, ...d.data() } as AmVehicle)));
         const sList = sSnap.docs.map(d => ({ id: d.id, ...d.data() } as AmSalesPerson));
@@ -149,9 +158,47 @@ export const AdminOrdersPage: React.FC = () => {
           setAmSalesPersons(sList);
           try { localStorage.setItem('nexalus_am_sales_persons', JSON.stringify(sList)); } catch {}
         }
+        const uList = uSnap.docs
+          .map(d => ({ uid: d.id, ...d.data() } as AdminUser))
+          .filter(u => u.active !== false && (u.role === 'sales_person' || u.role === 'delivery_boy'));
+        if (uList.length > 0) setStaffAccounts(uList);
       })
       .catch(() => {});
   }, []);
+
+  const scopedSalesOptions = React.useMemo(() => {
+    const scope = effectiveConsole === 'am-distributors' ? 'am-distributors' : 'nexalus-innovations';
+    const userSales = staffAccounts
+      .filter(u => u.role === 'sales_person' && u.assignedBrandId === scope)
+      .map(u => ({ id: u.uid, name: u.displayName, phone: u.phone || '' }));
+    const legacySales = scope === 'am-distributors' ? amSalesPersons : [];
+    const merged = new Map<string, { id: string; name: string; phone?: string }>();
+    legacySales.forEach(s => merged.set(s.id, { id: s.id, name: s.name, phone: s.phone }));
+    userSales.forEach(s => merged.set(s.id, s));
+    return Array.from(merged.values());
+  }, [staffAccounts, amSalesPersons, effectiveConsole]);
+
+  const scopedDeliveryOptions = React.useMemo(() => {
+    const scope = effectiveConsole === 'am-distributors' ? 'am-distributors' : 'nexalus-innovations';
+    return staffAccounts
+      .filter(u => u.role === 'delivery_boy' && u.assignedBrandId === scope)
+      .map(u => ({ id: u.uid, name: u.displayName, phone: u.phone || '' }));
+  }, [staffAccounts, effectiveConsole]);
+
+  const scopedRoutes = React.useMemo(() => {
+    const scope =
+      effectiveConsole === 'am-distributors'
+        ? 'am-distributors'
+        : effectiveConsole === 'nexalus-innovations'
+        ? 'nexalus-innovations'
+        : 'nexalus-llp';
+    return amRoutes.filter(r => {
+      if (scope === 'am-distributors') {
+        return r.companyId === 'am-distributors' || !r.companyId;
+      }
+      return r.companyId === scope;
+    });
+  }, [amRoutes, effectiveConsole]);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Live Subscription
@@ -303,6 +350,10 @@ export const AdminOrdersPage: React.FC = () => {
     setAssignedRouteId('');
     setAssignedVehicleId('');
     setAssignedSalesPersonId('');
+    setAssignedDeliveryBoyId('');
+    setRechargeDate('');
+    setExpiryDate('');
+    setRenewalDate('');
     setIsCreateModalOpen(true);
   };
 
@@ -323,12 +374,16 @@ export const AdminOrdersPage: React.FC = () => {
     setPaymentMethod(order.paymentMethod);
     setOrderStatus(order.status);
     setOrderPaymentStatus(order.paymentStatus || 'pending');
+    setRechargeDate(order.rechargeDate || '');
+    setExpiryDate(order.expiryDate || '');
+    setRenewalDate(order.renewalDate || '');
     setNotes(order.notes || '');
     setAdminRemarks(order.adminRemarks || '');
     setAssignedEngineer(order.assignedEngineer || '');
     setAssignedRouteId(order.assignedRouteId || '');
     setAssignedVehicleId(order.assignedVehicleId || '');
     setAssignedSalesPersonId(order.assignedSalesPersonId || '');
+    setAssignedDeliveryBoyId(order.assignedDeliveryBoyId || '');
     setIsEditModalOpen(true);
   };
 
@@ -340,8 +395,29 @@ export const AdminOrdersPage: React.FC = () => {
       return;
     }
 
+    const cleanPhone = phone.replace(/\D/g, '');
+    if (!/^\d{10}$/.test(cleanPhone)) {
+      error('Validation Error', 'Contact Phone Number must be exactly 10 digits.');
+      return;
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      error('Validation Error', 'Please enter a valid Email Address.');
+      return;
+    }
+
     if (!address.trim() || !city.trim() || !pincode.trim()) {
       error('Validation Error', 'Complete address, city, and pincode are required.');
+      return;
+    }
+
+    if (!/^\d{6}$/.test(pincode.trim())) {
+      error('Validation Error', 'PIN Code must be exactly 6 digits.');
+      return;
+    }
+
+    if (Number(price) <= 0 || Number.isNaN(Number(price))) {
+      error('Validation Error', 'Total Price must be greater than 0.');
       return;
     }
 
@@ -369,12 +445,18 @@ export const AdminOrdersPage: React.FC = () => {
           adminRemarks: adminRemarks.trim(),
           assignedEngineer: assignedEngineer.trim(),
           assignedRouteId: assignedRouteId || undefined,
-          assignedRouteName: amRoutes.find(r => r.id === assignedRouteId)?.name || undefined,
-          assignedVehicleId: assignedVehicleId || undefined,
-          assignedVehicleNumber: amVehicles.find(v => v.id === assignedVehicleId)?.vehicleNumber || undefined,
+          assignedRouteName: scopedRoutes.find(r => r.id === assignedRouteId)?.name || undefined,
+          assignedVehicleId: effectiveConsole === 'am-distributors' ? (assignedVehicleId || undefined) : undefined,
+          assignedVehicleNumber: effectiveConsole === 'am-distributors' ? (amVehicles.find(v => v.id === assignedVehicleId)?.vehicleNumber || undefined) : undefined,
           assignedSalesPersonId: assignedSalesPersonId || undefined,
-          assignedSalesPersonName: amSalesPersons.find(s => s.id === assignedSalesPersonId)?.name || undefined,
-          assignedSalesPersonPhone: amSalesPersons.find(s => s.id === assignedSalesPersonId)?.phone || undefined
+          assignedSalesPersonName: scopedSalesOptions.find(s => s.id === assignedSalesPersonId)?.name || undefined,
+          assignedSalesPersonPhone: scopedSalesOptions.find(s => s.id === assignedSalesPersonId)?.phone || undefined,
+          assignedDeliveryBoyId: assignedDeliveryBoyId || undefined,
+          assignedDeliveryBoyName: scopedDeliveryOptions.find(s => s.id === assignedDeliveryBoyId)?.name || undefined,
+          assignedDeliveryBoyPhone: scopedDeliveryOptions.find(s => s.id === assignedDeliveryBoyId)?.phone || undefined,
+          rechargeDate: rechargeDate || undefined,
+          expiryDate: expiryDate || undefined,
+          renewalDate: renewalDate || undefined
         });
 
         if (updated) {
@@ -414,12 +496,18 @@ export const AdminOrdersPage: React.FC = () => {
           adminRemarks: adminRemarks.trim(),
           assignedEngineer: assignedEngineer.trim(),
           assignedRouteId: assignedRouteId || undefined,
-          assignedRouteName: amRoutes.find(r => r.id === assignedRouteId)?.name || undefined,
-          assignedVehicleId: assignedVehicleId || undefined,
-          assignedVehicleNumber: amVehicles.find(v => v.id === assignedVehicleId)?.vehicleNumber || undefined,
+          assignedRouteName: scopedRoutes.find(r => r.id === assignedRouteId)?.name || undefined,
+          assignedVehicleId: effectiveConsole === 'am-distributors' ? (assignedVehicleId || undefined) : undefined,
+          assignedVehicleNumber: effectiveConsole === 'am-distributors' ? (amVehicles.find(v => v.id === assignedVehicleId)?.vehicleNumber || undefined) : undefined,
           assignedSalesPersonId: assignedSalesPersonId || undefined,
-          assignedSalesPersonName: amSalesPersons.find(s => s.id === assignedSalesPersonId)?.name || undefined,
-          assignedSalesPersonPhone: amSalesPersons.find(s => s.id === assignedSalesPersonId)?.phone || undefined,
+          assignedSalesPersonName: scopedSalesOptions.find(s => s.id === assignedSalesPersonId)?.name || undefined,
+          assignedSalesPersonPhone: scopedSalesOptions.find(s => s.id === assignedSalesPersonId)?.phone || undefined,
+          assignedDeliveryBoyId: assignedDeliveryBoyId || undefined,
+          assignedDeliveryBoyName: scopedDeliveryOptions.find(s => s.id === assignedDeliveryBoyId)?.name || undefined,
+          assignedDeliveryBoyPhone: scopedDeliveryOptions.find(s => s.id === assignedDeliveryBoyId)?.phone || undefined,
+          rechargeDate: rechargeDate || undefined,
+          expiryDate: expiryDate || undefined,
+          renewalDate: renewalDate || undefined,
           brandId: assignedBrand,
           companyId: assignedComp
         });
@@ -872,42 +960,75 @@ export const AdminOrdersPage: React.FC = () => {
                         </div>
                       </td>
 
-                      {/* Assigned Vehicle & Route */}
+                      {/* Assigned Vehicle, Sales & Delivery */}
                       <td className="px-2.5 py-3 max-w-[165px]" onClick={e => e.stopPropagation()}>
                         <div className="space-y-1.5 text-xs">
+                          {effectiveConsole === 'am-distributors' && (
+                            <select
+                              value={order.assignedVehicleId || ''}
+                              onChange={async (e) => {
+                                const vehId = e.target.value;
+                                const veh = amVehicles.find(v => v.id === vehId);
+                                try {
+                                  await updatePlanOrder(order.id, {
+                                    assignedVehicleId: veh?.id || '',
+                                    assignedVehicleNumber: veh?.vehicleNumber || '',
+                                    assignedRouteId: veh?.assignedRouteId || order.assignedRouteId || '',
+                                    assignedRouteName: veh?.assignedRouteName || order.assignedRouteName || '',
+                                    assignedEngineer: veh?.driverName
+                                      ? `${veh.driverName}${veh.driverPhone ? ` (${veh.driverPhone})` : ''}`
+                                      : order.assignedEngineer || ''
+                                  });
+                                  success(
+                                    'Vehicle Assigned',
+                                    veh ? `${veh.vehicleNumber} assigned to order.` : 'Vehicle unassigned.'
+                                  );
+                                } catch (err: any) {
+                                  error('Assign Failed', err.message || 'Could not assign vehicle.');
+                                }
+                              }}
+                              className={`text-[11px] font-bold px-2 py-1 rounded-lg border cursor-pointer outline-none w-full max-w-[148px] ${
+                                order.assignedVehicleNumber
+                                  ? 'bg-sky-50 text-sky-800 border-sky-200'
+                                  : 'bg-slate-50 text-slate-600 border-slate-200'
+                              }`}
+                            >
+                              <option value="">Assign Vehicle...</option>
+                              {amVehicles.map(v => (
+                                <option key={v.id} value={v.id}>
+                                  {v.vehicleNumber} ({v.driverName})
+                                </option>
+                              ))}
+                            </select>
+                          )}
                           <select
-                            value={order.assignedVehicleId || ''}
+                            value={order.assignedRouteId || ''}
                             onChange={async (e) => {
-                              const vehId = e.target.value;
-                              const veh = amVehicles.find(v => v.id === vehId);
+                              const rId = e.target.value;
+                              const rt = scopedRoutes.find(r => r.id === rId);
                               try {
                                 await updatePlanOrder(order.id, {
-                                  assignedVehicleId: veh?.id || '',
-                                  assignedVehicleNumber: veh?.vehicleNumber || '',
-                                  assignedRouteId: veh?.assignedRouteId || order.assignedRouteId || '',
-                                  assignedRouteName: veh?.assignedRouteName || order.assignedRouteName || '',
-                                  assignedEngineer: veh?.driverName
-                                    ? `${veh.driverName}${veh.driverPhone ? ` (${veh.driverPhone})` : ''}`
-                                    : order.assignedEngineer || ''
+                                  assignedRouteId: rt?.id || '',
+                                  assignedRouteName: rt?.name || ''
                                 });
                                 success(
-                                  'Vehicle Assigned',
-                                  veh ? `${veh.vehicleNumber} assigned to order.` : 'Vehicle unassigned.'
+                                  'Route Assigned',
+                                  rt ? `${rt.name} assigned to order.` : 'Route unassigned.'
                                 );
                               } catch (err: any) {
-                                error('Assign Failed', err.message || 'Could not assign vehicle.');
+                                error('Assign Failed', err.message || 'Could not assign route.');
                               }
                             }}
                             className={`text-[11px] font-bold px-2 py-1 rounded-lg border cursor-pointer outline-none w-full max-w-[148px] ${
-                              order.assignedVehicleNumber
-                                ? 'bg-sky-50 text-sky-800 border-sky-200'
+                              order.assignedRouteName
+                                ? 'bg-amber-50 text-amber-800 border-amber-200'
                                 : 'bg-slate-50 text-slate-600 border-slate-200'
                             }`}
                           >
-                            <option value="">Assign Vehicle...</option>
-                            {amVehicles.map(v => (
-                              <option key={v.id} value={v.id}>
-                                {v.vehicleNumber} ({v.driverName})
+                            <option value="">Assign Route...</option>
+                            {scopedRoutes.map(r => (
+                              <option key={r.id} value={r.id}>
+                                {r.name} ({r.scheduleDays})
                               </option>
                             ))}
                           </select>
@@ -915,7 +1036,7 @@ export const AdminOrdersPage: React.FC = () => {
                             value={order.assignedSalesPersonId || ''}
                             onChange={async (e) => {
                               const spId = e.target.value;
-                              const sp = amSalesPersons.find(s => s.id === spId);
+                              const sp = scopedSalesOptions.find(s => s.id === spId);
                               try {
                                 await updatePlanOrder(order.id, {
                                   assignedSalesPersonId: sp?.id || '',
@@ -937,9 +1058,41 @@ export const AdminOrdersPage: React.FC = () => {
                             }`}
                           >
                             <option value="">Assign Sales...</option>
-                            {amSalesPersons.map(sp => (
+                            {scopedSalesOptions.map(sp => (
                               <option key={sp.id} value={sp.id}>
                                 {sp.name}{sp.phone ? ` (${sp.phone})` : ''}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            value={order.assignedDeliveryBoyId || ''}
+                            onChange={async (e) => {
+                              const dbId = e.target.value;
+                              const dBoy = scopedDeliveryOptions.find(s => s.id === dbId);
+                              try {
+                                await updatePlanOrder(order.id, {
+                                  assignedDeliveryBoyId: dBoy?.id || '',
+                                  assignedDeliveryBoyName: dBoy?.name || '',
+                                  assignedDeliveryBoyPhone: dBoy?.phone || ''
+                                });
+                                success(
+                                  'Delivery Boy Assigned',
+                                  dBoy ? `${dBoy.name} assigned to delivery.` : 'Delivery boy unassigned.'
+                                );
+                              } catch (err: any) {
+                                error('Assign Failed', err.message || 'Could not assign delivery boy.');
+                              }
+                            }}
+                            className={`text-[11px] font-bold px-2 py-1 rounded-lg border cursor-pointer outline-none w-full max-w-[148px] ${
+                              order.assignedDeliveryBoyName
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                : 'bg-slate-50 text-slate-600 border-slate-200'
+                            }`}
+                          >
+                            <option value="">Assign Delivery...</option>
+                            {scopedDeliveryOptions.map(dbUser => (
+                              <option key={dbUser.id} value={dbUser.id}>
+                                {dbUser.name}{dbUser.phone ? ` (${dbUser.phone})` : ''}
                               </option>
                             ))}
                           </select>
@@ -951,6 +1104,11 @@ export const AdminOrdersPage: React.FC = () => {
                           {order.assignedSalesPersonName && (
                             <div className="text-[10px] font-medium text-indigo-700 truncate">
                               Sales: {order.assignedSalesPersonName}
+                            </div>
+                          )}
+                          {order.assignedDeliveryBoyName && (
+                            <div className="text-[10px] font-medium text-emerald-700 truncate">
+                              Delivery: {order.assignedDeliveryBoyName}
                             </div>
                           )}
                           {order.assignedEngineer && (
@@ -1158,9 +1316,12 @@ export const AdminOrdersPage: React.FC = () => {
 
             <Input
               label="Contact Phone Number *"
+              type="tel"
+              inputMode="numeric"
+              maxLength={10}
               value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder="+91 9876543210"
+              onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+              placeholder="10-digit mobile number"
               required
             />
           </div>
@@ -1195,8 +1356,10 @@ export const AdminOrdersPage: React.FC = () => {
             </div>
             <Input
               label="PIN Code *"
+              inputMode="numeric"
+              maxLength={6}
               value={pincode}
-              onChange={(e) => setPincode(e.target.value)}
+              onChange={(e) => setPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
               placeholder="415605"
               required
             />
@@ -1316,12 +1479,11 @@ export const AdminOrdersPage: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Select
               label="Payment Method"
-              value={paymentMethod}
+              value={paymentMethod === 'online_upi' ? 'online_upi' : 'pay_on_installation'}
               onChange={(e) => setPaymentMethod(e.target.value as any)}
               options={[
-                { value: 'pay_on_installation', label: effectiveConsole === 'am-distributors' ? 'Pay On Delivery (Offline)' : 'Pay On Installation' },
-                { value: 'online_upi', label: 'Online UPI / Transfer' },
-                { value: 'corporate_invoice', label: 'Corporate Invoice' }
+                { value: 'pay_on_installation', label: 'Offline (Cash / Pay on Delivery)' },
+                { value: 'online_upi', label: 'Online (UPI / Bank Transfer)' }
               ]}
             />
 
@@ -1370,23 +1532,25 @@ export const AdminOrdersPage: React.FC = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Select
-              label="Assign Delivery Route"
+              label="Assign Delivery / Service Route"
               value={assignedRouteId}
               onChange={(e) => setAssignedRouteId(e.target.value)}
               options={[
                 { value: '', label: 'Select Route (Optional)' },
-                ...amRoutes.map(r => ({ value: r.id, label: `${r.name} (${r.scheduleDays})` }))
+                ...scopedRoutes.map(r => ({ value: r.id, label: `${r.name} (${r.scheduleDays})` }))
               ]}
             />
-            <Select
-              label="Assign Cold-Chain Vehicle"
-              value={assignedVehicleId}
-              onChange={(e) => setAssignedVehicleId(e.target.value)}
-              options={[
-                { value: '', label: 'Select Vehicle (Optional)' },
-                ...amVehicles.map(v => ({ value: v.id, label: `${v.vehicleNumber} — ${v.driverName}` }))
-              ]}
-            />
+            {effectiveConsole === 'am-distributors' && (
+              <Select
+                label="Assign Cold-Chain Vehicle"
+                value={assignedVehicleId}
+                onChange={(e) => setAssignedVehicleId(e.target.value)}
+                options={[
+                  { value: '', label: 'Select Vehicle (Optional)' },
+                  ...amVehicles.map(v => ({ value: v.id, label: `${v.vehicleNumber} — ${v.driverName}` }))
+                ]}
+              />
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1396,12 +1560,22 @@ export const AdminOrdersPage: React.FC = () => {
               onChange={(e) => setAssignedSalesPersonId(e.target.value)}
               options={[
                 { value: '', label: 'Select Sales Person (Optional)' },
-                ...amSalesPersons.map(sp => ({ value: sp.id, label: `${sp.name}${sp.phone ? ` (${sp.phone})` : ''}` }))
+                ...scopedSalesOptions.map(sp => ({ value: sp.id, label: `${sp.name}${sp.phone ? ` (${sp.phone})` : ''}` }))
+              ]}
+            />
+
+            <Select
+              label="Assign Delivery Boy"
+              value={assignedDeliveryBoyId}
+              onChange={(e) => setAssignedDeliveryBoyId(e.target.value)}
+              options={[
+                { value: '', label: 'Select Delivery Boy (Optional)' },
+                ...scopedDeliveryOptions.map(dbUser => ({ value: dbUser.id, label: `${dbUser.name}${dbUser.phone ? ` (${dbUser.phone})` : ''}` }))
               ]}
             />
 
             <Input
-              label="Assigned Optical Engineer / Technician"
+              label={effectiveConsole === 'am-distributors' ? 'Driver / Contact' : 'Assigned Technician / Engineer'}
               value={assignedEngineer}
               onChange={(e) => setAssignedEngineer(e.target.value)}
               placeholder="e.g. Ramesh Kadam (+91 9158886444)"
@@ -1415,6 +1589,29 @@ export const AdminOrdersPage: React.FC = () => {
               rows={2}
             />
           </div>
+
+          {effectiveConsole !== 'am-distributors' && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <Input
+                label="Date Of Recharge"
+                type="date"
+                value={rechargeDate}
+                onChange={(e) => setRechargeDate(e.target.value)}
+              />
+              <Input
+                label="Date Of Expiry"
+                type="date"
+                value={expiryDate}
+                onChange={(e) => setExpiryDate(e.target.value)}
+              />
+              <Input
+                label="Renewal Date"
+                type="date"
+                value={renewalDate}
+                onChange={(e) => setRenewalDate(e.target.value)}
+              />
+            </div>
+          )}
 
           <TextArea
             label="Customer-Visible Admin Remarks"

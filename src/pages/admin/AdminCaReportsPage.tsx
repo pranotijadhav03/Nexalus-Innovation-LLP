@@ -8,12 +8,14 @@ import {
   subscribeToPurchases
 } from '../../firebase/services';
 import { printDocumentHtml } from '../../utils/documentGenerator';
+import { DocumentViewerModal } from '../../components/common/DocumentViewerModal';
 import type { PlanOrder, PurchaseRecord } from '../../types';
 import { Button } from '../../components/common/Button';
 import {
   Building2,
   Calendar,
   Download,
+  Eye,
   FileSpreadsheet,
   FileText,
   IndianRupee,
@@ -116,6 +118,14 @@ export const AdminCaReportsPage: React.FC = () => {
   const [fromDate, setFromDate] = useState<string>(fyStartStr);
   const [toDate, setToDate] = useState<string>(todayStr);
   const [activeSheet, setActiveSheet] = useState<CaSheetTab>('pnl_summary');
+  const [docModalOrder, setDocModalOrder] = useState<PlanOrder | null>(null);
+  const [docModalType, setDocModalType] = useState<'booking_slip' | 'paid_receipt'>('paid_receipt');
+
+  const openOrderInvoice = (order: PlanOrder) => {
+    const isPaidOrPartial = order.paymentStatus === 'paid' || order.paymentStatus === 'partial';
+    setDocModalOrder(order);
+    setDocModalType(isPaidOrPartial ? 'paid_receipt' : 'booking_slip');
+  };
 
   useEffect(() => {
     const unsubOrders = subscribeToPlanOrders(setOrders);
@@ -622,6 +632,7 @@ export const AdminCaReportsPage: React.FC = () => {
               <thead className="bg-slate-50 border-b border-slate-200 text-[10px] font-extrabold uppercase text-slate-600">
                 <tr>
                   <th className="px-4 py-3">Date</th>
+                  <th className="px-4 py-3">Invoice / Ref</th>
                   <th className="px-4 py-3">Entity</th>
                   <th className="px-4 py-3">Customer</th>
                   <th className="px-4 py-3">Order / Plan</th>
@@ -630,17 +641,19 @@ export const AdminCaReportsPage: React.FC = () => {
                   <th className="px-4 py-3 text-right">Total</th>
                   <th className="px-4 py-3 text-right">Collected</th>
                   <th className="px-4 py-3 text-right">Due</th>
+                  <th className="px-4 py-3 text-right">Invoice</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredOrders.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="px-4 py-8 text-center text-slate-500">No sales records in selected filter.</td>
+                    <td colSpan={11} className="px-4 py-8 text-center text-slate-500">No sales records in selected filter.</td>
                   </tr>
                 ) : (
                   filteredOrders.map(o => (
                     <tr key={o.id} className="hover:bg-slate-50">
                       <td className="px-4 py-3 text-slate-600 whitespace-nowrap">{o.createdAt?.slice(0, 10)}</td>
+                      <td className="px-4 py-3 font-mono font-bold text-slate-800 whitespace-nowrap">{o.receiptNumber || o.id}</td>
                       <td className="px-4 py-3 font-semibold text-slate-700">{ENTITY_LABELS[classifyOrderEntity(o)]}</td>
                       <td className="px-4 py-3 font-bold text-slate-900">{o.customerName}</td>
                       <td className="px-4 py-3 text-slate-700">{o.planName}</td>
@@ -649,6 +662,16 @@ export const AdminCaReportsPage: React.FC = () => {
                       <td className="px-4 py-3 text-right font-bold">₹{getOrderAmount(o).toLocaleString('en-IN')}</td>
                       <td className="px-4 py-3 text-right font-bold text-emerald-700">₹{getOrderCollected(o).toLocaleString('en-IN')}</td>
                       <td className="px-4 py-3 text-right font-bold text-amber-700">₹{getOrderPendingDue(o).toLocaleString('en-IN')}</td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => openOrderInvoice(o)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 text-[11px] font-bold cursor-pointer"
+                        >
+                          <Eye className="w-3 h-3" />
+                          <span>View</span>
+                        </button>
+                      </td>
                     </tr>
                   ))
                 )}
@@ -670,12 +693,13 @@ export const AdminCaReportsPage: React.FC = () => {
                   <th className="px-4 py-3 text-right">Input GST</th>
                   <th className="px-4 py-3 text-right">Grand Total</th>
                   <th className="px-4 py-3 text-right">Payment</th>
+                  <th className="px-4 py-3 text-right">Bill PDF</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredPurchases.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="px-4 py-8 text-center text-slate-500">No purchase bills in selected filter.</td>
+                    <td colSpan={9} className="px-4 py-8 text-center text-slate-500">No purchase bills in selected filter.</td>
                   </tr>
                 ) : (
                   filteredPurchases.map(p => (
@@ -691,6 +715,22 @@ export const AdminCaReportsPage: React.FC = () => {
                       <td className="px-4 py-3 text-right text-slate-600">₹{(Number(p.taxAmount) || 0).toLocaleString('en-IN')}</td>
                       <td className="px-4 py-3 text-right font-black text-slate-900">₹{(Number(p.totalAmount) || 0).toLocaleString('en-IN')}</td>
                       <td className="px-4 py-3 text-right uppercase font-bold text-[10px]">{p.paymentStatus}</td>
+                      <td className="px-4 py-3 text-right">
+                        {p.attachmentDataUrl ? (
+                          <a
+                            href={p.attachmentDataUrl}
+                            download={p.attachmentName || `${p.billNumber}.pdf`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 border border-slate-200 text-[11px] font-bold"
+                          >
+                            <Eye className="w-3 h-3" />
+                            <span>Bill</span>
+                          </a>
+                        ) : (
+                          <span className="text-[10px] text-slate-400">—</span>
+                        )}
+                      </td>
                     </tr>
                   ))
                 )}
@@ -711,12 +751,13 @@ export const AdminCaReportsPage: React.FC = () => {
                   <th className="px-4 py-3 text-right">Order Total</th>
                   <th className="px-4 py-3 text-right">Paid</th>
                   <th className="px-4 py-3 text-right">Balance Due</th>
+                  <th className="px-4 py-3 text-right">Invoice</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {receivablesList.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-8 text-center text-slate-500">All orders are settled — zero pending receivables.</td>
+                    <td colSpan={8} className="px-4 py-8 text-center text-slate-500">All orders are settled — zero pending receivables.</td>
                   </tr>
                 ) : (
                   receivablesList.map(o => (
@@ -731,6 +772,16 @@ export const AdminCaReportsPage: React.FC = () => {
                       <td className="px-4 py-3 text-right font-semibold">₹{getOrderAmount(o).toLocaleString('en-IN')}</td>
                       <td className="px-4 py-3 text-right font-bold text-emerald-700">₹{getOrderCollected(o).toLocaleString('en-IN')}</td>
                       <td className="px-4 py-3 text-right font-black text-rose-700">₹{getOrderPendingDue(o).toLocaleString('en-IN')}</td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => openOrderInvoice(o)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 text-[11px] font-bold cursor-pointer"
+                        >
+                          <Eye className="w-3 h-3" />
+                          <span>View</span>
+                        </button>
+                      </td>
                     </tr>
                   ))
                 )}
@@ -739,6 +790,13 @@ export const AdminCaReportsPage: React.FC = () => {
           </div>
         )}
       </div>
+
+      <DocumentViewerModal
+        isOpen={Boolean(docModalOrder)}
+        onClose={() => setDocModalOrder(null)}
+        order={docModalOrder}
+        documentType={docModalType}
+      />
     </div>
   );
 };

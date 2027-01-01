@@ -37,6 +37,9 @@ interface AuthContextType {
   isInnovationsAdmin: boolean;
   isAmAdmin: boolean;
   isCA: boolean;
+  isSalesPerson: boolean;
+  isDeliveryBoy: boolean;
+  isFieldStaff: boolean;
   isCpPlusAdmin: boolean;
   isOneBroadbandAdmin: boolean;
   isNetworkingAdmin: boolean;
@@ -74,7 +77,9 @@ const VALID_ADMIN_ROLES = [
   'cp_plus_admin',
   'one_broadband_admin',
   'networking_admin',
-  'ca'
+  'ca',
+  'sales_person',
+  'delivery_boy'
 ];
 
 const VALID_ALL_ROLES = [...VALID_ADMIN_ROLES, 'customer'];
@@ -609,6 +614,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     currentUser?.role === 'networking_admin';
   const isAmAdmin = currentUser?.role === 'am_admin';
   const isCA = currentUser?.role === 'ca';
+  const isSalesPerson = currentUser?.role === 'sales_person';
+  const isDeliveryBoy = currentUser?.role === 'delivery_boy';
+  const isFieldStaff = isSalesPerson || isDeliveryBoy;
 
   // Compatibility flags mapped to unified Nexalus Innovations
   const isCpPlusAdmin = isInnovationsAdmin;
@@ -617,6 +625,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const brandScope: BrandId | 'all' = isSuperAdmin || isCA
     ? 'all'
+    : isFieldStaff
+    ? currentUser?.assignedBrandId === 'am-distributors'
+      ? 'am-distributors'
+      : 'nexalus-innovations'
     : isAmAdmin
     ? 'am-distributors'
     : 'nexalus-innovations';
@@ -660,6 +672,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isInnovationsAdmin,
         isAmAdmin,
         isCA,
+        isSalesPerson,
+        isDeliveryBoy,
+        isFieldStaff,
         isCpPlusAdmin,
         isOneBroadbandAdmin,
         isNetworkingAdmin

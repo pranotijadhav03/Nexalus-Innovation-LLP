@@ -519,7 +519,7 @@ export const NexalusInnovationsLayout: React.FC = () => {
                 title="Customer Portal Registration & Login"
               >
                 <User className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                <span className="whitespace-nowrap">Customer Portal</span>
+                <span className="whitespace-nowrap">Login</span>
               </button>
             )}
 
@@ -636,7 +636,7 @@ export const NexalusInnovationsLayout: React.FC = () => {
                   className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-50 text-indigo-800 font-bold text-sm border border-indigo-200 cursor-pointer"
                 >
                   <User className="w-4 h-4 text-indigo-600" />
-                  <span>Customer Portal (Login / Register)</span>
+                  <span>Login</span>
                 </button>
               )}
 

@@ -174,8 +174,14 @@ export interface PlanOrder {
   assignedSalesPersonId?: string;
   assignedSalesPersonName?: string;
   assignedSalesPersonPhone?: string;
+  assignedDeliveryBoyId?: string;
+  assignedDeliveryBoyName?: string;
+  assignedDeliveryBoyPhone?: string;
   stockDeducted?: boolean;
   enquiryId?: string;
+  rechargeDate?: string;
+  expiryDate?: string;
+  renewalDate?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -515,6 +521,8 @@ export type UserRole =
   | 'one_broadband_admin'
   | 'networking_admin'
   | 'ca'
+  | 'sales_person'
+  | 'delivery_boy'
   | 'customer';
 
 export interface CustomerDeliveryAddress {
@@ -592,6 +600,7 @@ export interface AdminUser {
 
 export interface AmRoute {
   id: string;
+  companyId?: CompanyScopeId | string;
   name: string;
   areas: string;
   scheduleDays: string;

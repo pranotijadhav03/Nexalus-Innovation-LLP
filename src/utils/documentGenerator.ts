@@ -885,15 +885,15 @@ function buildNexalusTallyTaxInvoiceHtml(order: PlanOrder, settings: ReceiptSett
                 </tr>
                 <tr>
                   <td style="padding:4px 6px;border-right:1px solid #0f172a;border-bottom:1px solid #0f172a;">
-                    <div>Date Of Recharge</div><div style="font-weight:700;">${datedStr}</div>
+                    <div>Date Of Recharge</div><div style="font-weight:700;">${order.rechargeDate ? formatDateIndian(order.rechargeDate) : datedStr}</div>
                   </td>
                   <td style="padding:4px 6px;border-bottom:1px solid #0f172a;">
-                    <div>Date Of Expiry</div><div style="font-weight:800;">&mdash;</div>
+                    <div>Date Of Expiry</div><div style="font-weight:800;">${order.expiryDate ? formatDateIndian(order.expiryDate) : '&mdash;'}</div>
                   </td>
                 </tr>
                 <tr>
                   <td style="padding:4px 6px;border-right:1px solid #0f172a;border-bottom:1px solid #0f172a;">
-                    <div>Renewal Date</div><div style="font-weight:700;">${datedStr}</div>
+                    <div>Renewal Date</div><div style="font-weight:700;">${order.renewalDate ? formatDateIndian(order.renewalDate) : datedStr}</div>
                   </td>
                   <td style="padding:4px 6px;border-bottom:1px solid #0f172a;"></td>
                 </tr>

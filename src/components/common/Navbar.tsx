@@ -576,7 +576,7 @@ export const Navbar: React.FC = () => {
                   className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold text-blue-700 bg-blue-50 border border-blue-200 cursor-pointer"
                 >
                   <User className="w-4 h-4 text-blue-600" />
-                  <span>Customer Portal</span>
+                  <span>Login</span>
                 </button>
               )}
 
@@ -872,7 +872,7 @@ export const Navbar: React.FC = () => {
                   className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold text-blue-700 bg-blue-50 border border-blue-200 cursor-pointer"
                 >
                   <User className="w-4 h-4 text-blue-600" />
-                  <span>Customer Portal</span>
+                  <span>Login</span>
                 </button>
               )}
 

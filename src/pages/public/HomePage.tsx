@@ -38,9 +38,10 @@ import { CustomSectionsRenderer } from '../../components/common/CustomSectionsRe
 import { TypewriterHeading } from '../../components/common/TypewriterHeading';
 import { ServiceEnvironmentsSection } from '../../components/common/ServiceEnvironmentsSection';
 import { WhatWeOfferSection } from '../../components/common/WhatWeOfferSection';
-import { Service, BroadbandPlan, InternetPlan, SiteBanner, CartPlanItem, Product, ProductCategory, FAQ } from '../../types';
+import { Service, BroadbandPlan, BroadbandProvider, InternetPlan, SiteBanner, CartPlanItem, Product, ProductCategory, FAQ } from '../../types';
 import {
   subscribeToBroadbandPlans,
+  subscribeToBroadbandProviders,
   getCachedBroadbandProviders,
   subscribeToInternetPlans,
   formatBroadbandPrice,
@@ -129,17 +130,16 @@ const NEXALUS_CORE_SERVICES: Service[] = [
 export const HomePage: React.FC = () => {
   const [isQuoteModalOpen, setIsQuoteModalOpen] = useState(false);
 
-  // Broadband Plans Section State
+  // Broadband Plans Section State (live-synced with Firestore providers & plans)
+  const [homeProviders, setHomeProviders] = useState<BroadbandProvider[]>(() => getCachedBroadbandProviders());
   const isProviderVisible = (id: string) => {
-    const p = getCachedBroadbandProviders().find((pr: any) => pr.id === id);
+    const p = homeProviders.find(pr => pr.id === id);
     return p ? p.enabled !== false : true;
   };
-  const [homeProviderTab, setHomeProviderTab] = useState<'airtel' | 'bsnl' | 'railwire' | 'one-broadband'>(() => {
-    const order: Array<'airtel' | 'bsnl' | 'railwire' | 'one-broadband'> = ['airtel', 'bsnl', 'railwire', 'one-broadband'];
-    return order.find(id => {
-      const p = getCachedBroadbandProviders().find((pr: any) => pr.id === id);
-      return p ? p.enabled !== false : true;
-    }) || 'one-broadband';
+  const [homeProviderTab, setHomeProviderTab] = useState<string>(() => {
+    const cached = getCachedBroadbandProviders();
+    const enabled = cached.find(pr => pr.enabled !== false);
+    return enabled?.id || 'one-broadband';
   });
   const [homeBroadbandPlans, setHomeBroadbandPlans] = useState<BroadbandPlan[]>(() =>
     getCachedPublishedBroadbandPlans()
@@ -260,6 +260,10 @@ export const HomePage: React.FC = () => {
       setHomeBroadbandPlans(plans);
     }, { publishedOnly: true });
 
+    const unsubProviders = subscribeToBroadbandProviders((provList) => {
+      setHomeProviders(provList);
+    });
+
     const unsubLegacy = subscribeToInternetPlans((plans) => {
       setHomeOnePlans(plans);
     }, true);
@@ -317,6 +321,7 @@ export const HomePage: React.FC = () => {
 
     return () => {
       unsubBB();
+      unsubProviders();
       unsubLegacy();
       unsubBanners();
       unsubCats();
@@ -326,6 +331,25 @@ export const HomePage: React.FC = () => {
       window.removeEventListener('focus', handleDataUpdate);
     };
   }, []);
+
+  // Auto-select first enabled provider that has published plans so landing page never gets stuck on a hidden/empty tab
+  useEffect(() => {
+    const isTabValidAndHasPlans = (tabId: string) => {
+      if (tabId === 'one-broadband') {
+        return isProviderVisible('one-broadband') && homeOnePlans.length > 0;
+      }
+      return isProviderVisible(tabId) && homeBroadbandPlans.some(p => p.providerId === tabId);
+    };
+    if (!isTabValidAndHasPlans(homeProviderTab)) {
+      const firstWithPlans =
+        homeProviders.find(pr => pr.enabled !== false && pr.id !== 'one-broadband' && homeBroadbandPlans.some(p => p.providerId === pr.id))?.id ||
+        (isProviderVisible('one-broadband') && homeOnePlans.length > 0 ? 'one-broadband' : undefined) ||
+        homeProviders.find(pr => pr.enabled !== false)?.id;
+      if (firstWithPlans && firstWithPlans !== homeProviderTab) {
+        setHomeProviderTab(firstWithPlans);
+      }
+    }
+  }, [homeProviders, homeBroadbandPlans, homeOnePlans, homeProviderTab]);
 
   // =========================================================================
   // HERO FULL-WIDTH EDGE-TO-EDGE BANNER (OFFICIAL PARENT COMPANY HEADLINE)
@@ -1200,54 +1224,32 @@ export const HomePage: React.FC = () => {
             </div>
           )}
 
-          {/* Provider Selector Tabs */}
+          {/* Provider Selector Tabs (Dynamic from Admin Plans & Pricing) */}
           <BlurZoomReveal direction="up" delay={80}>
             <div className="inline-flex flex-wrap p-1.5 bg-slate-800/90 rounded-2xl border border-slate-700/80 gap-1.5">
-            {isProviderVisible('airtel') && (
-            <button
-              type="button"
-              onClick={() => setHomeProviderTab('airtel')}
-              className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
-                homeProviderTab === 'airtel'
-                  ? 'bg-rose-600 text-white shadow-md shadow-rose-600/30'
-                  : 'text-slate-300 hover:text-white hover:bg-slate-700/60'
-              }`}
-            >
-              <Zap className="w-4 h-4" />
-              <span>Airtel Xstream Fiber</span>
-            </button>
-            )}
+            {homeProviders
+              .filter(pr => pr.enabled !== false && pr.id !== 'one-broadband')
+              .map(pr => (
+                <button
+                  key={pr.id}
+                  type="button"
+                  onClick={() => setHomeProviderTab(pr.id)}
+                  className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+                    homeProviderTab === pr.id
+                      ? pr.id === 'airtel'
+                        ? 'bg-rose-600 text-white shadow-md shadow-rose-600/30'
+                        : pr.id === 'bsnl'
+                        ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
+                        : 'bg-amber-600 text-white shadow-md shadow-amber-600/30'
+                      : 'text-slate-300 hover:text-white hover:bg-slate-700/60'
+                  }`}
+                >
+                  <Zap className="w-4 h-4" />
+                  <span>{pr.name}</span>
+                </button>
+              ))}
 
-            {isProviderVisible('bsnl') && (
-            <button
-              type="button"
-              onClick={() => setHomeProviderTab('bsnl')}
-              className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
-                homeProviderTab === 'bsnl'
-                  ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
-                  : 'text-slate-300 hover:text-white hover:bg-slate-700/60'
-              }`}
-            >
-              <Zap className="w-4 h-4" />
-              <span>BSNL Bharat Fiber</span>
-            </button>
-            )}
-
-            {isProviderVisible('railwire') && (
-            <button
-              type="button"
-              onClick={() => setHomeProviderTab('railwire')}
-              className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
-                homeProviderTab === 'railwire'
-                  ? 'bg-amber-600 text-white shadow-md shadow-amber-600/30'
-                  : 'text-slate-300 hover:text-white hover:bg-slate-700/60'
-              }`}
-            >
-              <Zap className="w-4 h-4" />
-              <span>RailWire Broadband</span>
-            </button>
-            )}
-
+            {isProviderVisible('one-broadband') && (
             <button
               type="button"
               onClick={() => setHomeProviderTab('one-broadband')}
@@ -1260,6 +1262,7 @@ export const HomePage: React.FC = () => {
               <Zap className="w-4 h-4" />
               <span>Nexalus Broadband</span>
             </button>
+            )}
           </div>
           </BlurZoomReveal>
 
@@ -1494,6 +1497,16 @@ export const HomePage: React.FC = () => {
                 });
               })()
             )}
+          </div>
+
+          <div className="flex justify-center pt-2">
+            <Link
+              to="/plans"
+              className="inline-flex items-center gap-2 px-7 py-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-sm border border-slate-600/80 hover:border-teal-400/60 transition-all shadow-lg"
+            >
+              <span>View More</span>
+              <ArrowRight className="w-4 h-4 text-teal-400" />
+            </Link>
           </div>
         </div>
       </section>

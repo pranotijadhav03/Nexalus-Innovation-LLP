@@ -44,7 +44,13 @@ export const AdminLoginPage: React.FC = () => {
   useEffect(() => {
     if (isAuthenticated) {
       if (isAdmin && !isCustomer && currentUser?.role !== 'customer') {
-        navigate(currentUser?.role === 'ca' ? '/admin/ca-reports' : '/admin', { replace: true });
+        const dest =
+          currentUser?.role === 'ca'
+            ? '/admin/ca-reports'
+            : currentUser?.role === 'sales_person' || currentUser?.role === 'delivery_boy'
+            ? '/admin/staff-tasks'
+            : '/admin';
+        navigate(dest, { replace: true });
       }
     }
   }, [isAuthenticated, isAdmin, isCustomer, currentUser, navigate]);

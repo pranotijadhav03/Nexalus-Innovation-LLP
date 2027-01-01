@@ -60,6 +60,8 @@ import { AdminContentPage } from './pages/admin/AdminContentPage';
 import { AdminTeamPage } from './pages/admin/AdminTeamPage';
 import { AdminReportsPage } from './pages/admin/AdminReportsPage';
 import { AdminCaReportsPage } from './pages/admin/AdminCaReportsPage';
+import { AdminCaInvoicesPage } from './pages/admin/AdminCaInvoicesPage';
+import { AdminStaffTasksPage } from './pages/admin/AdminStaffTasksPage';
 import { AdminUsersPage } from './pages/admin/AdminUsersPage';
 import { AdminSeoPage } from './pages/admin/AdminSeoPage';
 import { AdminAuditLogsPage } from './pages/admin/AdminAuditLogsPage';
@@ -166,6 +168,8 @@ function App() {
               <Route path="team" element={<AdminTeamPage />} />
               <Route path="reports" element={<AdminReportsPage />} />
               <Route path="ca-reports" element={<AdminCaReportsPage />} />
+              <Route path="ca-invoices" element={<AdminCaInvoicesPage />} />
+              <Route path="staff-tasks" element={<AdminStaffTasksPage />} />
               <Route path="users" element={<AdminUsersPage />} />
               <Route path="seo" element={<AdminSeoPage />} />
               <Route path="audit-logs" element={<AdminAuditLogsPage />} />

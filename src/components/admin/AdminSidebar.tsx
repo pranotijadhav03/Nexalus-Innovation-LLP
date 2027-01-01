@@ -25,7 +25,8 @@ import {
   Building,
   ExternalLink,
   Sliders,
-  FileText
+  FileText,
+  ClipboardList
 } from 'lucide-react';
 
 interface AdminSidebarProps {
@@ -41,7 +42,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
   activeConsole = 'master',
   onConsoleChange
 }) => {
-  const { isSuperAdmin, isAmAdmin, isInnovationsAdmin, isCA, currentUser } = useAuth();
+  const { isSuperAdmin, isAmAdmin, isInnovationsAdmin, isCA, isFieldStaff, currentUser } = useAuth();
   const location = useLocation();
 
   const isAmConsole = activeConsole === 'am-distributors' || isAmAdmin;
@@ -142,7 +143,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
               Overview &amp; Analytics
             </div>
             <div className="space-y-1">
-              {!isCA && (
+              {!isCA && !isFieldStaff && (
                 <NavLink
                   to={getConsoleLink('/admin')}
                   end
@@ -160,26 +161,59 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                 </NavLink>
               )}
 
-              {(isSuperAdmin || isCA) && (
+              {isFieldStaff && (
                 <NavLink
-                  to="/admin/ca-reports"
+                  to="/admin/staff-tasks"
                   onClick={onClose}
                   className={({ isActive }) =>
                     `flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-bold transition-all ${
                       isActive
-                        ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-500/20'
+                        ? 'bg-amber-600 text-white shadow-sm shadow-amber-500/20'
                         : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                     }`
                   }
                 >
-                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                  <span>CA Reports &amp; Audit</span>
+                  <ClipboardList className="w-4 h-4" />
+                  <span>My Assigned Tasks</span>
                 </NavLink>
+              )}
+
+              {(isSuperAdmin || isCA) && (
+                <>
+                  <NavLink
+                    to="/admin/ca-reports"
+                    onClick={onClose}
+                    className={({ isActive }) =>
+                      `flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-bold transition-all ${
+                        isActive
+                          ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-500/20'
+                          : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                      }`
+                    }
+                  >
+                    <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                    <span>CA Reports &amp; Audit</span>
+                  </NavLink>
+                  <NavLink
+                    to="/admin/ca-invoices"
+                    onClick={onClose}
+                    className={({ isActive }) =>
+                      `flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-bold transition-all ${
+                        isActive
+                          ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-500/20'
+                          : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                      }`
+                    }
+                  >
+                    <FileText className="w-4 h-4 text-emerald-600" />
+                    <span>Invoices &amp; Receipts</span>
+                  </NavLink>
+                </>
               )}
             </div>
           </div>
 
-          {!isCA && (
+          {!isCA && !isFieldStaff && (
           <>
           {/* 2. Catalog & Commercial Operations */}
           <div>

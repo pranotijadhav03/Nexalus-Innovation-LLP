@@ -543,7 +543,7 @@ export const AmDistributorsLayout: React.FC = () => {
                 title="Customer Portal Registration & Login"
               >
                 <User className="w-4 h-4 text-emerald-600" />
-                <span>Customer Portal</span>
+                <span>Login</span>
               </button>
             )}
           </div>
@@ -650,7 +650,7 @@ export const AmDistributorsLayout: React.FC = () => {
                   className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-50 text-emerald-800 font-bold text-sm border border-emerald-200 cursor-pointer"
                 >
                   <User className="w-4 h-4 text-emerald-600" />
-                  <span>Customer Portal (Login / Register)</span>
+                  <span>Login</span>
                 </button>
               )}
 

@@ -19,7 +19,7 @@ export interface AdminOutletContext {
 const CONSOLE_STORAGE_KEY = 'nexalus_admin_console_active';
 
 export const AdminLayout: React.FC = () => {
-  const { currentUser, isAuthenticated, isLoading, brandScope, isSuperAdmin, isInnovationsAdmin, isAmAdmin, isCA, isCustomer, isAdmin } = useAuth();
+  const { currentUser, isAuthenticated, isLoading, brandScope, isSuperAdmin, isInnovationsAdmin, isAmAdmin, isCA, isFieldStaff, isCustomer, isAdmin } = useAuth();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -40,6 +40,8 @@ export const AdminLayout: React.FC = () => {
 
   const effectiveConsole: AdminConsoleMode = isCA
     ? 'master'
+    : isFieldStaff
+    ? (currentUser?.assignedBrandId === 'am-distributors' ? 'am-distributors' : 'nexalus-innovations')
     : isInnovationsAdmin
     ? 'nexalus-innovations'
     : isAmAdmin
@@ -115,9 +117,18 @@ export const AdminLayout: React.FC = () => {
     return <Navigate to="/admin/login" replace />;
   }
 
-  // CA (Chartered Accountant) has exclusive read-only access to the CA Reports & Audit Panel
-  if (isCA && !location.pathname.startsWith('/admin/ca-reports')) {
+  // CA (Chartered Accountant) has exclusive read-only access to the CA Reports & Invoices panels
+  if (
+    isCA &&
+    !location.pathname.startsWith('/admin/ca-reports') &&
+    !location.pathname.startsWith('/admin/ca-invoices')
+  ) {
     return <Navigate to="/admin/ca-reports" replace />;
+  }
+
+  // Field Staff (Sales Person / Delivery Boy) access only their assigned tasks portal
+  if (isFieldStaff && !location.pathname.startsWith('/admin/staff-tasks')) {
+    return <Navigate to="/admin/staff-tasks" replace />;
   }
 
   // Active brand filter strictly scopes each console to its own business entity:
@@ -160,7 +171,7 @@ export const AdminLayout: React.FC = () => {
         />
 
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
-          {!isCA && <Breadcrumbs variant="admin" />}
+          {!isCA && !isFieldStaff && <Breadcrumbs variant="admin" />}
           <Outlet key={location.pathname + location.search} context={outletContext} />
         </main>
       </div>
