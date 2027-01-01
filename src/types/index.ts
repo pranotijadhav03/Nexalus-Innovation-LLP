@@ -886,6 +886,10 @@ export interface TeamMember {
   circleShadow: string;
   circleHoverShadow: string;
   badgeBg: string;
+  loginEmail?: string;
+  loginPassword?: string;
+  phone?: string;
+  portalUid?: string;
   createdAt?: string;
   updatedAt?: string;
 }

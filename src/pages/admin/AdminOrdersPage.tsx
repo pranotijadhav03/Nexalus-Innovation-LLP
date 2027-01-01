@@ -10,11 +10,12 @@ import {
   deletePlanOrder,
   getCachedPlanOrders,
   getCachedUsers,
+  getCachedTeamMembers,
   recordPlanOrderPayment
 } from '../../firebase/services';
 import { DocumentViewerModal } from '../../components/common/DocumentViewerModal';
 import { formatIndianCurrency, formatDateIndian } from '../../utils/documentGenerator';
-import { PlanOrder, BrandId, AmRoute, AmVehicle, AmSalesPerson, AdminUser } from '../../types';
+import { PlanOrder, BrandId, AmRoute, AmVehicle, AmSalesPerson, AdminUser, TeamMember } from '../../types';
 import { db } from '../../firebase/config';
 import { collection, getDocs } from 'firebase/firestore';
 import { Input, TextArea, Select } from '../../components/common/Input';
@@ -137,6 +138,12 @@ export const AdminOrdersPage: React.FC = () => {
   const [staffAccounts, setStaffAccounts] = useState<AdminUser[]>(() =>
     getCachedUsers().filter(u => u.active !== false && (u.role === 'sales_person' || u.role === 'delivery_boy'))
   );
+  const [teamStaffMembers, setTeamStaffMembers] = useState<TeamMember[]>(() =>
+    getCachedTeamMembers('all').filter(m => {
+      const r = (m.role || '').trim().toLowerCase();
+      return r === 'sales person' || r === 'delivery boy';
+    })
+  );
 
   useEffect(() => {
     try {
@@ -148,9 +155,10 @@ export const AdminOrdersPage: React.FC = () => {
       getDocs(collection(db, 'am_routes')),
       getDocs(collection(db, 'am_vehicles')),
       getDocs(collection(db, 'am_sales_persons')),
-      getDocs(collection(db, 'users'))
+      getDocs(collection(db, 'users')),
+      getDocs(collection(db, 'team_members'))
     ])
-      .then(([rSnap, vSnap, sSnap, uSnap]) => {
+      .then(([rSnap, vSnap, sSnap, uSnap, tSnap]) => {
         setAmRoutes(rSnap.docs.map(d => ({ id: d.id, ...d.data() } as AmRoute)));
         setAmVehicles(vSnap.docs.map(d => ({ id: d.id, ...d.data() } as AmVehicle)));
         const sList = sSnap.docs.map(d => ({ id: d.id, ...d.data() } as AmSalesPerson));
@@ -161,7 +169,14 @@ export const AdminOrdersPage: React.FC = () => {
         const uList = uSnap.docs
           .map(d => ({ uid: d.id, ...d.data() } as AdminUser))
           .filter(u => u.active !== false && (u.role === 'sales_person' || u.role === 'delivery_boy'));
-        if (uList.length > 0) setStaffAccounts(uList);
+        setStaffAccounts(uList);
+        const tList = tSnap.docs
+          .map(d => ({ id: d.id, ...d.data() } as TeamMember))
+          .filter(m => {
+            const r = (m.role || '').trim().toLowerCase();
+            return r === 'sales person' || r === 'delivery boy';
+          });
+        if (tList.length > 0) setTeamStaffMembers(tList);
       })
       .catch(() => {});
   }, []);
@@ -171,19 +186,56 @@ export const AdminOrdersPage: React.FC = () => {
     const userSales = staffAccounts
       .filter(u => u.role === 'sales_person' && u.assignedBrandId === scope)
       .map(u => ({ id: u.uid, name: u.displayName, phone: u.phone || '' }));
+    const teamSales = teamStaffMembers
+      .filter(m => (m.role || '').trim().toLowerCase() === 'sales person' && (m.companyId === scope || m.division === scope))
+      .map(m => ({ id: m.id, name: m.name, phone: '' }));
     const legacySales = scope === 'am-distributors' ? amSalesPersons : [];
     const merged = new Map<string, { id: string; name: string; phone?: string }>();
-    legacySales.forEach(s => merged.set(s.id, { id: s.id, name: s.name, phone: s.phone }));
-    userSales.forEach(s => merged.set(s.id, s));
+    const seenNames = new Set<string>();
+    userSales.forEach(s => {
+      merged.set(s.id, s);
+      seenNames.add(s.name.trim().toLowerCase());
+    });
+    legacySales.forEach(s => {
+      const k = s.name.trim().toLowerCase();
+      if (!seenNames.has(k)) {
+        merged.set(s.id, { id: s.id, name: s.name, phone: s.phone });
+        seenNames.add(k);
+      }
+    });
+    teamSales.forEach(s => {
+      const k = s.name.trim().toLowerCase();
+      if (!seenNames.has(k)) {
+        merged.set(s.id, s);
+        seenNames.add(k);
+      }
+    });
     return Array.from(merged.values());
-  }, [staffAccounts, amSalesPersons, effectiveConsole]);
+  }, [staffAccounts, teamStaffMembers, amSalesPersons, effectiveConsole]);
 
   const scopedDeliveryOptions = React.useMemo(() => {
     const scope = effectiveConsole === 'am-distributors' ? 'am-distributors' : 'nexalus-innovations';
-    return staffAccounts
+    const userDeliveries = staffAccounts
       .filter(u => u.role === 'delivery_boy' && u.assignedBrandId === scope)
       .map(u => ({ id: u.uid, name: u.displayName, phone: u.phone || '' }));
-  }, [staffAccounts, effectiveConsole]);
+    const teamDeliveries = teamStaffMembers
+      .filter(m => (m.role || '').trim().toLowerCase() === 'delivery boy' && (m.companyId === scope || m.division === scope))
+      .map(m => ({ id: m.id, name: m.name, phone: '' }));
+    const merged = new Map<string, { id: string; name: string; phone?: string }>();
+    const seenNames = new Set<string>();
+    userDeliveries.forEach(d => {
+      merged.set(d.id, d);
+      seenNames.add(d.name.trim().toLowerCase());
+    });
+    teamDeliveries.forEach(d => {
+      const k = d.name.trim().toLowerCase();
+      if (!seenNames.has(k)) {
+        merged.set(d.id, d);
+        seenNames.add(k);
+      }
+    });
+    return Array.from(merged.values());
+  }, [staffAccounts, teamStaffMembers, effectiveConsole]);
 
   const scopedRoutes = React.useMemo(() => {
     const scope =

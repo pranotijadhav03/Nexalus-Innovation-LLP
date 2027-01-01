@@ -11,9 +11,14 @@ import {
   uploadImageFile,
   getCachedTeamMembers,
   subscribeToTeamMembers,
-  provisionAdminAccount
+  provisionAdminAccount,
+  getCachedUsers,
+  getUsers,
+  updateUser
 } from '../../firebase/services';
-import { TeamMember, CompanyScopeId } from '../../types';
+import { TeamMember, CompanyScopeId, AdminUser } from '../../types';
+import { db } from '../../firebase/config';
+import { collection, getDocs } from 'firebase/firestore';
 import { Input, TextArea, Select } from '../../components/common/Input';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
@@ -31,7 +36,11 @@ import {
   Layers,
   Palette,
   KeyRound,
-  Copy
+  Copy,
+  Eye,
+  EyeOff,
+  Mail,
+  Phone
 } from 'lucide-react';
 
 interface ColorTheme {
@@ -176,6 +185,9 @@ export const AdminTeamPage: React.FC = () => {
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingMember, setEditingMember] = useState<TeamMember | null>(null);
+  const [inspectMember, setInspectMember] = useState<TeamMember | null>(null);
+  const [showInspectPass, setShowInspectPass] = useState(false);
+  const [usersList, setUsersList] = useState<AdminUser[]>(() => getCachedUsers());
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteCandidate, setDeleteCandidate] = useState<TeamMember | null>(null);
 
@@ -217,6 +229,14 @@ export const AdminTeamPage: React.FC = () => {
     try {
       const data = await getTeamMembers('all');
       setMembers(data);
+      if (db) {
+        getDocs(collection(db, 'users'))
+          .then(snap => {
+            const list = snap.docs.map(d => ({ uid: d.id, ...d.data() } as AdminUser));
+            if (list.length > 0) setUsersList(list);
+          })
+          .catch(() => {});
+      }
     } catch (err: any) {
       error('Error', 'Failed to load team members: ' + err.message);
     } finally {
@@ -352,17 +372,50 @@ export const AdminTeamPage: React.FC = () => {
     try {
       if (editingMember) {
         await updateTeamMember(editingMember.id, payload);
-        success('Member Updated', `${payload.name} details have been updated successfully.`);
+        let syncedPortalRole: string | null = null;
+        if (payload.role === 'Sales Person' || payload.role === 'Delivery Boy') {
+          const nextPortalRole = payload.role === 'Delivery Boy' ? 'delivery_boy' : 'sales_person';
+          const oldName = editingMember.name.trim().toLowerCase();
+          const newName = payload.name.trim().toLowerCase();
+          const targetEntity = effectiveDivision === 'am-distributors' ? 'am-distributors' : 'nexalus-innovations';
+          const liveUsers = usersList.length > 0 ? usersList : await getUsers();
+          const matchedUser = liveUsers.find(
+            u =>
+              u.role !== 'customer' &&
+              u.role !== 'super_admin' &&
+              ((editingMember.portalUid && u.uid === editingMember.portalUid) ||
+                (editingMember.loginEmail && u.email?.trim().toLowerCase() === editingMember.loginEmail.trim().toLowerCase()) ||
+                u.displayName?.trim().toLowerCase() === oldName ||
+                u.displayName?.trim().toLowerCase() === newName)
+          );
+          if (matchedUser) {
+            const updatedUser = await updateUser(matchedUser.uid, {
+              role: nextPortalRole,
+              displayName: payload.name,
+              assignedBrandId: targetEntity
+            });
+            if (updatedUser) {
+              setUsersList(prev => prev.map(u => (u.uid === updatedUser.uid ? updatedUser : u)));
+              syncedPortalRole = payload.role;
+            }
+          }
+        }
+        success(
+          'Member Updated',
+          syncedPortalRole
+            ? `${payload.name} updated & portal login role synced to ${syncedPortalRole}.`
+            : `${payload.name} details have been updated successfully.`
+        );
       } else {
         const currentCompanyScope: CompanyScopeId = effectiveConsole === 'am-distributors'
           ? 'am-distributors'
           : (effectiveConsole === 'nexalus-innovations' ? 'nexalus-innovations' : 'nexalus-llp');
-        await createTeamMember({ ...payload, companyId: currentCompanyScope }, currentCompanyScope);
 
+        let createdUid: string | undefined;
         if (createLoginAccount) {
           const targetEntity =
             effectiveDivision === 'am-distributors' ? 'am-distributors' : 'nexalus-innovations';
-          await provisionAdminAccount({
+          const provRes = await provisionAdminAccount({
             displayName: payload.name,
             email: portalEmail.trim().toLowerCase(),
             password: portalPassword.trim(),
@@ -373,6 +426,21 @@ export const AdminTeamPage: React.FC = () => {
             sendResetEmail: false,
             phone: portalPhone.trim() || undefined
           });
+          createdUid = provRes?.user?.uid;
+          if (createdUid) {
+            await updateUser(createdUid, { createdPassword: portalPassword.trim() } as any);
+          }
+          await createTeamMember(
+            {
+              ...payload,
+              companyId: currentCompanyScope,
+              loginEmail: portalEmail.trim().toLowerCase(),
+              loginPassword: portalPassword.trim(),
+              ...(portalPhone.trim() ? { phone: portalPhone.trim() } : {}),
+              ...(createdUid ? { portalUid: createdUid } : {})
+            },
+            currentCompanyScope
+          );
           setCreatedPortalCreds({
             name: payload.name,
             email: portalEmail.trim().toLowerCase(),
@@ -384,6 +452,7 @@ export const AdminTeamPage: React.FC = () => {
           });
           success('Member & Login Created', `${payload.name} added to team & portal login created.`);
         } else {
+          await createTeamMember({ ...payload, companyId: currentCompanyScope }, currentCompanyScope);
           success('Member Added', `${payload.name} has been added to Our Team.`);
         }
       }
@@ -670,7 +739,11 @@ export const AdminTeamPage: React.FC = () => {
           {filteredMembers.map(member => (
             <div
               key={member.id}
-              className="bg-white rounded-3xl border border-slate-200 shadow-sm hover:shadow-xl transition-all duration-300 p-6 flex flex-col justify-between group relative overflow-hidden"
+              onClick={() => {
+                setShowInspectPass(false);
+                setInspectMember(member);
+              }}
+              className="bg-white rounded-3xl border border-slate-200 shadow-sm hover:shadow-xl transition-all duration-300 p-6 flex flex-col justify-between group relative overflow-hidden cursor-pointer"
             >
               {/* Division Badge Pill */}
               <div className="flex items-center justify-between w-full mb-4">
@@ -695,7 +768,7 @@ export const AdminTeamPage: React.FC = () => {
                 </span>
 
                 {/* Edit & Delete Action Buttons */}
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5" onClick={e => e.stopPropagation()}>
                   <button
                     onClick={() => openEditModal(member)}
                     className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
@@ -1148,6 +1221,133 @@ export const AdminTeamPage: React.FC = () => {
             </div>
           </div>
         )}
+      </Modal>
+
+      {/* Member Profile & Login Credentials Detail Modal */}
+      <Modal
+        isOpen={Boolean(inspectMember)}
+        onClose={() => setInspectMember(null)}
+        title="Team Member Profile & Credentials"
+        maxWidth="md"
+      >
+        {inspectMember && (() => {
+          const linkedUser = usersList.find(
+            u =>
+              (inspectMember.portalUid && u.uid === inspectMember.portalUid) ||
+              (inspectMember.loginEmail && u.email?.toLowerCase() === inspectMember.loginEmail.toLowerCase()) ||
+              (u.displayName?.trim().toLowerCase() === inspectMember.name.trim().toLowerCase() &&
+                u.role !== 'customer')
+          );
+          const displayEmail = inspectMember.loginEmail || linkedUser?.email || '';
+          const displayPass = inspectMember.loginPassword || (linkedUser as any)?.createdPassword || '';
+          const displayPhone = inspectMember.phone || linkedUser?.phone || '';
+
+          return (
+            <div className="p-6 space-y-5 text-xs">
+              <div className="flex items-center gap-4">
+                <img
+                  src={inspectMember.image}
+                  alt={inspectMember.name}
+                  className="w-16 h-16 rounded-full object-cover border-2 border-slate-200 shrink-0"
+                />
+                <div className="space-y-1">
+                  <h3 className="text-lg font-black text-slate-900">{inspectMember.name}</h3>
+                  <div className="text-xs font-bold text-blue-700 uppercase">{inspectMember.role}</div>
+                  <div className="text-[11px] text-slate-500">{inspectMember.department}</div>
+                </div>
+              </div>
+
+              {inspectMember.specialty && (
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 leading-relaxed">
+                  {inspectMember.specialty}
+                </div>
+              )}
+
+              <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-3">
+                <div className="font-extrabold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Portal Login Credentials</span>
+                </div>
+
+                {displayEmail ? (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between bg-white px-3 py-2 rounded-xl border border-slate-200">
+                      <span className="text-slate-500 flex items-center gap-1.5">
+                        <Mail className="w-3.5 h-3.5" /> Email
+                      </span>
+                      <strong className="font-mono text-slate-900">{displayEmail}</strong>
+                    </div>
+                    <div className="flex items-center justify-between bg-white px-3 py-2 rounded-xl border border-slate-200">
+                      <span className="text-slate-500 flex items-center gap-1.5">
+                        <KeyRound className="w-3.5 h-3.5" /> Password
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <strong className="font-mono text-slate-900">
+                          {displayPass ? (showInspectPass ? displayPass : '••••••••') : 'Not stored (created earlier)'}
+                        </strong>
+                        {displayPass && (
+                          <button
+                            type="button"
+                            onClick={() => setShowInspectPass(prev => !prev)}
+                            className="text-slate-500 hover:text-slate-800 cursor-pointer"
+                            title={showInspectPass ? 'Hide password' : 'Show password'}
+                          >
+                            {showInspectPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {displayPhone && (
+                      <div className="flex items-center justify-between bg-white px-3 py-2 rounded-xl border border-slate-200">
+                        <span className="text-slate-500 flex items-center gap-1.5">
+                          <Phone className="w-3.5 h-3.5" /> Phone
+                        </span>
+                        <strong className="font-mono text-slate-900">{displayPhone}</strong>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="text-slate-500">
+                    No portal login account linked to this team member yet.
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-1">
+                {displayEmail && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(
+                        `Name: ${inspectMember.name}\nEmail: ${displayEmail}${displayPass ? `\nPassword: ${displayPass}` : ''}`
+                      );
+                      success('Copied', 'Profile credentials copied to clipboard.');
+                    }}
+                  >
+                    <Copy className="w-3.5 h-3.5 mr-1.5" />
+                    Copy Login
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    const target = inspectMember;
+                    setInspectMember(null);
+                    openEditModal(target);
+                  }}
+                >
+                  <Edit2 className="w-3.5 h-3.5 mr-1.5" />
+                  Edit Member
+                </Button>
+                <Button type="button" variant="primary" onClick={() => setInspectMember(null)}>
+                  Close
+                </Button>
+              </div>
+            </div>
+          );
+        })()}
       </Modal>
     </div>
   );
